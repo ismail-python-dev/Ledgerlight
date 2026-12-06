@@ -213,3 +213,12 @@ class Chunk(Base):
     kind: Mapped[str] = mapped_column(String(8), default="page", server_default="page")  # page | summary
     content: Mapped[str] = mapped_column(Text)
     embedding = mapped_column(Vector(EMBED_DIM))
+
+
+def preload_related(session, errors: list[ValidationError]) -> None:
+    """Load the counterpart invoices of duplicate / mismatch issues in one query, so that
+    ValidationError.related_document_id is answered from the identity map."""
+    ids = {e.related_invoice_id for e in errors if e.related_invoice_id is not None}
+    if ids:
+        from sqlalchemy import select
+        session.scalars(select(Invoice).where(Invoice.id.in_(ids))).all()

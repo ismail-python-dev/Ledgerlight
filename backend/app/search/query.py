@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy import and_, delete, func, literal, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..models import Chunk, Document, Invoice, Page
 from . import embed
@@ -111,6 +111,7 @@ def _keyword(session: Session, q: str, f: SearchFilters, n: int) -> list[SearchH
         .join(Page, Page.document_id == Document.id)
         .outerjoin(Invoice, _page_invoice_join(Page.page_no, Page.document_id))
         .where(Page.tsv.op("@@")(tq_en), *conds)
+        .options(selectinload(Invoice.validation_errors))
         .order_by(page_rank.desc()).limit(n)).all()
 
     inv_rank = func.ts_rank_cd(Invoice.search_tsv, tq_simple) + literal(1.0)  # field hits outrank body hits
@@ -120,6 +121,7 @@ def _keyword(session: Session, q: str, f: SearchFilters, n: int) -> list[SearchH
         select(Document, Invoice, inv_rank.label("rank"), inv_snippet.label("snippet"))
         .join(Invoice, Invoice.document_id == Document.id)
         .where(Invoice.search_tsv.op("@@")(tq_simple), *conds)
+        .options(selectinload(Invoice.validation_errors))
         .order_by(inv_rank.desc()).limit(n)).all()
 
     hits = [_hit(r, float(r.rank), r.snippet or "", r.Invoice.page_start) for r in invoices]
@@ -137,6 +139,7 @@ def _semantic(session: Session, q: str, f: SearchFilters, n: int) -> list[Search
         .join(Chunk, Chunk.document_id == Document.id)
         .outerjoin(Invoice, inv_join)
         .where(*_conditions(f))
+        .options(selectinload(Invoice.validation_errors))
         .order_by(dist).limit(n * 4)).all()
     hits = [_hit(r, 1.0 - float(r.dist), r.content[:240], r.page_no) for r in rows]
     return _dedupe(hits)[:n]
@@ -153,6 +156,7 @@ def search(session: Session, q: str | None, mode: Literal["keyword", "semantic",
                  else (Invoice.invoice_date.desc().nulls_last(), Invoice.id.desc()))
         rows = session.execute(
             select(Document, Invoice).join(Invoice, Invoice.document_id == Document.id).where(*_conditions(f))
+            .options(selectinload(Invoice.validation_errors))
             .order_by(*order).offset(offset).limit(limit)).all()
         return [_hit(r, 1.0, page_no=r.Invoice.page_start) for r in rows]
 

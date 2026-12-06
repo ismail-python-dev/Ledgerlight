@@ -14,6 +14,7 @@ export default function PageRail({ docId, pageCount, current, highlight, onSelec
   const box = useRef<HTMLDivElement>(null);
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(600);
+  const [broken, setBroken] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     const el = box.current;
@@ -47,8 +48,10 @@ export default function PageRail({ docId, pageCount, current, highlight, onSelec
                     data-highlight={lit ? "true" : undefined} onClick={() => onSelect(n)}
                     className={`${styles.thumb} ${n === current ? styles.thumbCurrent : ""} ${lit ? styles.thumbLit : ""}`}
                     style={{ top: (n - 1) * ITEM }}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- authenticated proxy images, not static assets */}
-              <img src={pageImageUrl(docId, n, 200)} alt="" loading="lazy" decoding="async" />
+              {broken.has(n) ? <span className={styles.thumbMissing} aria-hidden="true" />
+                // eslint-disable-next-line @next/next/no-img-element -- authenticated proxy images, not static assets
+                : <img src={pageImageUrl(docId, n, 200)} alt="" loading="lazy" decoding="async"
+                       onError={() => setBroken((b) => new Set(b).add(n))} />}
               <span>{n}</span>
             </button>
           );

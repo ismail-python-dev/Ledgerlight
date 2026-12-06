@@ -202,3 +202,63 @@ def test_tables_xlsx(client):
 def test_tables_on_pdf_404(client):
     doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
     assert client.get(f"/api/documents/{doc['id']}/tables", headers=H).status_code == 404
+
+
+# ---- final review fixes ----------------------------------------------------------------------
+def test_thumbnails_prerendered_during_processing(client):
+    from app import storage
+    from app.db import SessionLocal
+    from app.models import Document
+    doc = upload(client, "two.pdf", make_text_pdf([INVOICE_TEXT, "page two"]))
+    with SessionLocal() as s:
+        sha = s.get(Document, doc["id"]).sha256
+    assert storage.exists(f"documents/{sha}/render/1-200.png") and storage.exists(f"documents/{sha}/render/2-200.png")
+
+
+def test_uncached_renders_reuse_the_downloaded_original(client, monkeypatch):
+    from app import storage
+    from app.api import routes_documents
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT, "p2", "p3"]))
+    routes_documents.original_bytes.cache_clear()
+    calls = []
+    real = storage.get_bytes
+    monkeypatch.setattr(storage, "get_bytes", lambda key: calls.append(key) or real(key))
+    for n in (1, 2, 3):
+        assert client.get(f"/api/documents/{doc['id']}/pages/{n}/image", headers=H, params={"width": 777}).status_code == 200
+    assert sum(1 for k in calls if k.endswith("/original")) == 1
+
+
+def test_document_detail_query_count_is_bounded(client):
+    from sqlalchemy import event
+    from app.db import engine
+    rows = [SHEET_ROWS[0]] + [[f"INV-{n}", "2026-03-15", "Acme Supplies Ltd", "Globex", "Widget", 1, 10, 10, 10, 2, 13, "GBP"]
+                              for n in range(40)]
+    doc = upload(client, "many.xlsx", make_xlsx({"AP": rows}))
+    count = []
+    listener = lambda *a, **k: count.append(1)  # noqa: E731
+    event.listen(engine, "before_cursor_execute", listener)
+    try:
+        body = client.get(f"/api/documents/{doc['id']}", headers=H).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", listener)
+    assert len(body["invoices"]) == 40 and sum(i["error_count"] for i in body["invoices"]) == 40
+    assert len(count) < 12, f"{len(count)} queries for one document detail"
+
+
+def test_patch_errors_are_plain_language(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    inv = detail(client, doc["id"])["invoices"][0]["id"]
+    r = client.patch(f"/api/invoices/{inv}", headers=H, json={"fields": {"invoice_date": "not a date"}, "corrected_by": "qa"})
+    assert r.status_code == 422 and r.json()["detail"] == "Invoice date: “not a date” is not a valid date"
+    r = client.patch(f"/api/invoices/{inv}", headers=H, json={"fields": {"total": "abc"}, "corrected_by": "qa"})
+    assert r.json()["detail"] == "Total: “abc” is not a valid amount"
+
+
+def test_patch_rejects_bad_line_item_values_instead_of_dropping_them(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    inv = detail(client, doc["id"])["invoices"][0]["id"]
+    r = client.patch(f"/api/invoices/{inv}", headers=H, json={"line_items": [
+        {"description": "Widget", "quantity": "2", "unit_price": "30", "amount": "60"},
+        {"description": "Gadget", "quantity": "1", "unit_price": "40", "amount": "abc"}], "corrected_by": "qa"})
+    assert r.status_code == 422 and r.json()["detail"] == "Line 2: amount “abc” is not a valid amount"
+    assert len(client.get(f"/api/invoices/{inv}", headers=H).json()["line_items"]) == 2  # unchanged

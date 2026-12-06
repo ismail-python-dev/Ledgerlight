@@ -7,7 +7,7 @@ test("upload a PDF, an image and a spreadsheet and see each result", async ({ pa
   await page.locator('input[type="file"]').setInputFiles([
     sample("synth_pdf_0002.pdf"), sample("image_sample.png"), sample("synth_csv_0001.csv"),
   ]);
-  await expect(page.getByRole("heading", { name: "Reading your documents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /(Uploading|Reading) your documents/ })).toBeVisible();
   const cards = page.getByRole("list", { name: "Uploaded files" }).getByRole("listitem");
   await expect(cards).toHaveCount(3);
   for (const name of ["synth_pdf_0002.pdf", "image_sample.png", "synth_csv_0001.csv"]) {

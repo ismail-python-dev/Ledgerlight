@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Aurora from "@/components/aurora/Aurora";
 import Lens from "@/components/upload/Lens";
 import QueueCard from "@/components/upload/QueueCard";
-import { useUploadQueue } from "@/lib/uploadQueue";
+import { uploadHeadline, useUploadQueue } from "@/lib/uploadQueue";
 import styles from "./upload.module.css";
 
 const FORMATS = ["PDF", "JPG", "PNG", "TIFF", "XLSX", "XLS", "CSV"];
@@ -68,8 +68,8 @@ export default function UploadPage() {
             {hasItems ? (
               <motion.div key="working" className={styles.heading} initial={{ opacity: 0, y: 8 }}
                           animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
-                <h1 className={styles.titleSmall}>Reading your documents</h1>
-                <p className={styles.sub}>You can leave this page; processing continues in the background.</p>
+                <h1 className={styles.titleSmall}>{uploadHeadline(items).title}</h1>
+                <p className={styles.sub}>{uploadHeadline(items).sub}</p>
               </motion.div>
             ) : (
               <motion.div key="arrive" className={styles.heading} initial={{ opacity: 0, y: 14 }}

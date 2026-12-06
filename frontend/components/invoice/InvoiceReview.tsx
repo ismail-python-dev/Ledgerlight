@@ -11,7 +11,7 @@ import SheetTables from "@/components/source/SheetTables";
 import { patchInvoice } from "@/lib/api";
 import { formatDate, money } from "@/lib/text";
 import { FIELD_LABELS, FIELDS, type InvoiceOut, type InvoicePatch } from "@/lib/types";
-import FieldRow from "./FieldRow";
+import FieldRow, { SaveCancelled } from "./FieldRow";
 import HistoryDrawer from "./HistoryDrawer";
 import IssuesBar from "./IssuesBar";
 import LineItems from "./LineItems";
@@ -58,6 +58,17 @@ export default function InvoiceReview({ invoice, pageCount, fileType, queue }: P
     try { await send(p.patch, who); p.resolve(); } catch (e) { p.reject(e); }
   };
   useEffect(() => { if (pending) nameInput.current?.focus(); }, [pending]);
+  const cancelName = () => { pending?.reject(new SaveCancelled()); setPending(null); };
+  // keep keyboard focus inside the dialog while it is open; Esc backs out
+  const trap = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === "Escape") { e.preventDefault(); cancelName(); return; }
+    if (e.key !== "Tab") return;
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("input, button:not([disabled])"));
+    if (!items.length) return;
+    const first = items[0], last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
 
   const lastCorrection = (f: string) => [...inv.corrections].reverse().find((c) => c.field === f);
   const issueField = new Map(inv.validation_errors.map((e) => [e.field, e.severity === "error" ? "error" as const : "review" as const]));
@@ -138,7 +149,7 @@ export default function InvoiceReview({ invoice, pageCount, fileType, queue }: P
       {pending && (
         <div className={styles.scrim} role="presentation">
           <form className={`${glass.panel} ${styles.namePrompt}`} role="dialog" aria-modal="true" aria-labelledby="name-title"
-                onSubmit={(e) => { e.preventDefault(); void confirmName(); }}>
+                onKeyDown={trap} onSubmit={(e) => { e.preventDefault(); void confirmName(); }}>
             <h2 id="name-title" className={styles.h2}>Who is making this correction?</h2>
             <p className={styles.muted}>Every change is recorded with a name. It&apos;s remembered on this device.</p>
             <label className={styles.visuallyHidden} htmlFor="corrector">Your name</label>
@@ -146,7 +157,7 @@ export default function InvoiceReview({ invoice, pageCount, fileType, queue }: P
                    placeholder="Your name" className={styles.nameInput} maxLength={128} />
             <div className={styles.editorActions}>
               <button type="submit" className={glass.primary} disabled={!name.trim()}>Save and continue</button>
-              <button type="button" className={glass.button} onClick={() => { pending.reject(new Error("Correction cancelled.")); setPending(null); }}>Cancel</button>
+              <button type="button" className={glass.button} onClick={cancelName}>Cancel</button>
             </div>
           </form>
         </div>

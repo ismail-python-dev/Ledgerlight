@@ -7,6 +7,11 @@ import type { Correction } from "@/lib/types";
 import ConfidenceArc from "./ConfidenceArc";
 import styles from "./invoice.module.css";
 
+/** Thrown by a save handler when the user backed out (e.g. closed the name prompt): not an error. */
+export class SaveCancelled extends Error {
+  constructor() { super("cancelled"); this.name = "SaveCancelled"; }
+}
+
 type Props = {
   name: string;
   label: string;
@@ -34,17 +39,24 @@ export default function FieldRow({ name, label, value, display, confidence, corr
     }
   }, [focused]);
 
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!editing && returnFocus.current) { returnFocus.current = false; shown.current?.focus(); }
+  }, [editing]);
+
   const start = () => { setDraft(value ?? ""); setError(null); setEditing(true); };
-  const cancel = () => { setEditing(false); setError(null); };
+  const cancel = () => { returnFocus.current = true; setEditing(false); setError(null); };
   const save = async () => {
     const next = draft.trim() === "" ? null : draft.trim();
     if (next === (value ?? null)) return cancel();
     setSaving(true);
     try {
       await onSave(next);
+      returnFocus.current = true;
       setEditing(false);
       setError(null);
     } catch (e) {
+      if (e instanceof SaveCancelled) return cancel();
       setError(e instanceof ApiError ? e.detail : "This value couldn't be saved.");
     } finally {
       setSaving(false);

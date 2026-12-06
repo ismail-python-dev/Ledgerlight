@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from .. import pipeline, storage
 from ..config import get_settings
@@ -10,10 +11,16 @@ from ..db import get_session
 from ..ingest.render import render_page
 from ..ingest.sheet import parse_spreadsheet
 from ..ingest.types import CONTENT_TYPES, CorruptFileError, FileType, UnsupportedFileError
-from ..models import DocStatus, Document, Invoice, JobStage, JobStatus, Page, ProcessingJob
+from ..models import DocStatus, Document, Invoice, JobStage, JobStatus, Page, ProcessingJob, preload_related
 from ..tasks import process_document
 from .deps import limiter, require_api_key
 from .schemas import DocumentDetail, DocumentList, DocumentOut, PageOut, SheetTableOut, StatusOut, UploadResult
+
+@lru_cache(maxsize=2)
+def original_bytes(storage_key: str) -> bytes:
+    """Rendering pages of one document back to back must not download the original each time."""
+    return storage.get_bytes(storage_key)
+
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=[Depends(require_api_key)])
 MAX_FILES = 50
@@ -99,7 +106,12 @@ def list_documents(status: str | None = None, q: str | None = None, limit: int =
 
 @router.get("/{doc_id}", response_model=DocumentDetail)
 def get_document(doc_id: int, session: Session = Depends(get_session)):
-    doc = _get_doc(session, doc_id)
+    # a fixed number of queries however many invoices and issues the document has (it is polled)
+    doc = session.scalar(select(Document).where(Document.id == doc_id).options(
+        selectinload(Document.invoices).selectinload(Invoice.validation_errors), selectinload(Document.jobs)))
+    if doc is None:
+        raise HTTPException(404, "document not found")
+    preload_related(session, [e for inv in doc.invoices for e in inv.validation_errors])
     out = DocumentDetail.model_validate(doc)
     return out.model_copy(update={"invoice_count": len(doc.invoices)})
 
@@ -173,12 +185,12 @@ def get_page_image(doc_id: int, page_no: int, width: int = 1200, session: Sessio
     if doc.file_type not in FileType._value2member_map_ or FileType(doc.file_type).is_sheet:
         raise HTTPException(404, "no page image for spreadsheets")
     width = max(200, min(width, 2000))
-    key = f"documents/{doc.sha256}/render/{page_no}-{width}.png"
+    key = storage.render_key(doc.sha256, page_no, width)
     if storage.exists(key):
         png = storage.get_bytes(key)
     else:
         try:
-            png = render_page(storage.get_bytes(doc.storage_key), FileType(doc.file_type), page_no, width)
+            png = render_page(original_bytes(doc.storage_key), FileType(doc.file_type), page_no, width)
         except IndexError:
             raise HTTPException(404, "page not found") from None
         except CorruptFileError as e:
@@ -194,7 +206,7 @@ def get_tables(doc_id: int, session: Session = Depends(get_session)):
     if doc.file_type not in FileType._value2member_map_ or not FileType(doc.file_type).is_sheet:
         raise HTTPException(404, "tables exist only for spreadsheets")
     try:
-        tables = parse_spreadsheet(storage.get_bytes(doc.storage_key), FileType(doc.file_type))
+        tables = parse_spreadsheet(original_bytes(doc.storage_key), FileType(doc.file_type))
     except CorruptFileError as e:
         raise HTTPException(422, str(e)) from e
     return [SheetTableOut(sheet=t.sheet, header=t.header, rows=t.rows) for t in tables]

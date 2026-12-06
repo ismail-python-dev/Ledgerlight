@@ -27,12 +27,14 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export default function DocumentPage() {
   const id = Number(useParams<{ id: string }>().id);
   const qc = useQueryClient();
-  const doc = useQuery({
-    queryKey: ["document", id], queryFn: () => getDocument(id),
-    refetchInterval: (q) => (q.state.data && ACTIVE.has(q.state.data.status) ? 2000 : false),
-  });
+  const doc = useQuery({ queryKey: ["document", id], queryFn: () => getDocument(id) });
   const active = !!doc.data && ACTIVE.has(doc.data.status);
+  // poll the small status endpoint while processing; reload the full details only when the stage moves on
   const status = useQuery({ queryKey: ["status", id], queryFn: () => getStatus(id), enabled: active, refetchInterval: 1500 });
+  const step = status.data ? `${status.data.status}/${status.data.stage}/${status.data.invoices_done}` : null;
+  useEffect(() => {
+    if (step) void qc.invalidateQueries({ queryKey: ["document", id] });
+  }, [step, id, qc]);
   const retry = useMutation({ mutationFn: () => reprocess(id), onSuccess: () => qc.invalidateQueries({ queryKey: ["document", id] }) });
   const [page, setPage] = useState(1);
   const [hover, setHover] = useState<[number, number] | null>(null);

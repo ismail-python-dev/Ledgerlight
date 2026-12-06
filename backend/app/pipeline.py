@@ -30,6 +30,7 @@ from .extract.sheet_mapper import extract_table
 from .ingest import image as image_ingest
 from .ingest import pdf as pdf_ingest
 from .ingest.detect import detect_type
+from .ingest.render import render_page
 from .ingest.sheet import parse_spreadsheet, table_to_text
 from .ingest.types import CONTENT_TYPES, CorruptFileError, FileType, PageText
 from .models import (Chunk, DocStatus, Document, Invoice, JobStage, JobStatus, LineItem, Page, ProcessingJob,
@@ -155,6 +156,16 @@ def _original(storage_key: str) -> bytes:
     return storage.get_bytes(storage_key)
 
 
+def _thumbnail(doc: Document, data: bytes, ftype: FileType, page_no: int) -> None:
+    """Pre-render the 200 px thumbnail the web app shows, while the file is already in memory.
+    Best effort: a failed thumbnail never fails the page (the API renders it on demand instead)."""
+    try:
+        png = render_page(data, ftype, page_no, storage.THUMB_WIDTH)
+        storage.put_bytes(storage.render_key(doc.sha256, page_no, storage.THUMB_WIDTH), png, "image/png")
+    except Exception as e:  # noqa: BLE001
+        log.info("thumbnail for doc %s page %s skipped: %s", doc.id, page_no, e)
+
+
 def _save_page(session: Session, document_id: int, page: PageText, image_key: str | None = None) -> None:
     session.execute(delete(Page).where(Page.document_id == document_id, Page.page_no == page.page_no))
     session.add(Page(document_id=document_id, page_no=page.page_no, text=page.text, method=page.method,
@@ -178,6 +189,8 @@ def ingest(session: Session, document_id: int) -> int | None:
             return n
         if ftype.is_image:
             pages = image_ingest.extract_image(data)
+            for p in pages:
+                _thumbnail(doc, data, ftype, p.page_no)
         else:
             pages = [PageText(n, table_to_text(t), "sheet")
                      for n, t in enumerate(parse_spreadsheet(data, ftype), start=1)]
@@ -190,8 +203,9 @@ def ingest(session: Session, document_id: int) -> int | None:
 def ingest_page(session: Session, document_id: int, page_no: int) -> None:
     with job(session, document_id, JobStage.page, page_no) as row:
         doc = session.get(Document, document_id)
+        data = _original(doc.storage_key)
         try:
-            page, png = pdf_ingest.extract_page(_original(doc.storage_key), page_no)
+            page, png = pdf_ingest.extract_page(data, page_no)
         except CorruptFileError as e:
             # one damaged page must not sink a 1000-page document: keep it empty and flag the job
             page, png, row.error = PageText(page_no, "", "text"), None, str(e)
@@ -200,6 +214,7 @@ def ingest_page(session: Session, document_id: int, page_no: int) -> None:
             key = storage.page_image_key(doc.sha256, page_no)
             storage.put_bytes(key, png, "image/png")
         _save_page(session, document_id, page, key)
+        _thumbnail(doc, data, FileType.PDF, page_no)
 
 
 # --------------------------------------------------------------------------- extraction

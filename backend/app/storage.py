@@ -32,6 +32,13 @@ def page_image_key(sha256: str, page_no: int) -> str:
     return f"documents/{sha256}/pages/{page_no}.png"
 
 
+THUMB_WIDTH = 200
+
+
+def render_key(sha256: str, page_no: int, width: int) -> str:
+    return f"documents/{sha256}/render/{page_no}-{width}.png"
+
+
 def ensure_bucket() -> None:
     try:
         _client().head_bucket(Bucket=_bucket())

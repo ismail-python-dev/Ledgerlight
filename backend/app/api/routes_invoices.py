@@ -8,10 +8,13 @@ from .. import pipeline
 from ..db import get_session
 from ..extract.schema import FIELDS, InvoiceFields, is_null
 from ..models import Correction, Invoice, LineItem
+from ..validate.rules import LABELS
 from ..search.query import index_invoice_summary
 from ..validate.cross import matching_invoices
 from .deps import require_api_key
 from .schemas import InvoiceOut, InvoicePatch
+
+KIND = {"invoice_date": "date", "subtotal": "amount", "tax": "amount", "total": "amount", "currency": "currency code (e.g. EUR)"}
 
 router = APIRouter(prefix="/api/invoices", tags=["invoices"], dependencies=[Depends(require_api_key)])
 
@@ -51,10 +54,15 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, session: Session = Depends
         new = InvoiceFields.model_validate({**current, **patch.fields,
                                             **({"line_items": patch.line_items} if patch.line_items is not None else {})})
     except PydanticValidationError as e:
-        raise HTTPException(422, f"invalid values: {e.errors()[0]['msg']}") from e
+        raise HTTPException(422, "Some values could not be read; check the highlighted field") from e
     bad = [f for f, v in patch.fields.items() if not is_null(v) and getattr(new, f) is None]
     if bad:
-        raise HTTPException(422, f"could not parse value for: {bad}")
+        f = bad[0]
+        raise HTTPException(422, f"{LABELS[f]}: “{patch.fields[f]}” is not a valid {KIND.get(f, 'value')}")
+    for n, (raw, parsed) in enumerate(zip(patch.line_items or [], new.line_items if patch.line_items is not None else []), 1):
+        for key, words in (("quantity", "quantity"), ("unit_price", "unit price"), ("amount", "amount")):
+            if not is_null(raw.get(key)) and getattr(parsed, key) is None:
+                raise HTTPException(422, f"Line {n}: {words} “{raw.get(key)}” is not a valid {'number' if key == 'quantity' else 'amount'}")
 
     before = matching_invoices(session, inv)
     conf = dict(inv.field_confidence or {})

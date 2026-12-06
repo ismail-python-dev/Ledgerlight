@@ -5,7 +5,7 @@
  * waiting on HTTP 429 for Retry-After. Survives a reload via sessionStorage (files that
  * were still sending cannot be resumed and are marked so).
  */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { API_BASE } from "./api";
 import type { UploadResult } from "./types";
 
@@ -104,7 +104,30 @@ export function sendFile(file: File, onProgress: (p: number) => void): Promise<S
 
 const STORAGE_KEY = "ledgerlight.queue";
 
-export function useUploadQueue() {
+const IN_FLIGHT: QState[] = ["waiting", "sending", "rate_limited"];
+
+/** Page heading for the upload screen: only says "you can leave" once nothing is still to be sent. */
+export function uploadHeadline(items: QItem[]): { title: string; sub: string } {
+  return items.some((i) => IN_FLIGHT.includes(i.state))
+    ? { title: "Uploading your documents", sub: "Keep this tab open until the uploads finish. You can use the rest of Ledgerlight meanwhile." }
+    : { title: "Reading your documents", sub: "You can leave this page; processing continues in the background." };
+}
+
+type QueueApi = { items: QItem[]; add: (files: File[]) => void; dismiss: (key: string) => void; ready: boolean };
+const QueueContext = createContext<QueueApi | null>(null);
+
+/** Lives in the root layout, so uploads keep going while the user moves between pages. */
+export function UploadQueueProvider({ children }: { children: ReactNode }) {
+  return createElement(QueueContext.Provider, { value: useQueueState() }, children);
+}
+
+export function useUploadQueue(): QueueApi {
+  const q = useContext(QueueContext);
+  if (!q) throw new Error("useUploadQueue must be used inside UploadQueueProvider");
+  return q;
+}
+
+function useQueueState(): QueueApi {
   const [items, dispatch] = useReducer(queueReducer, []);
   const restored = useRef(false);
   // false until the saved queue is read, so the page doesn't flash its empty state first
@@ -149,7 +172,16 @@ export function useUploadQueue() {
     return () => clearTimeout(t);
   }, [items]);
 
-  const add = useCallback((files: File[]) => files.length && dispatch({ type: "add", files }), []);
+  // closing or reloading the tab would cut uploads off: ask first
+  const sending = items.some((i) => IN_FLIGHT.includes(i.state));
+  useEffect(() => {
+    if (!sending) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [sending]);
+
+  const add = useCallback((files: File[]) => { if (files.length) dispatch({ type: "add", files }); }, []);
   const dismiss = useCallback((key: string) => dispatch({ type: "dismiss", key }), []);
   return { items, add, dismiss, ready };
 }
