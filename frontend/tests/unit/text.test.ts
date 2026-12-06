@@ -91,3 +91,22 @@ describe("relativeTime", () => {
     expect(relativeTime("2026-11-20T10:00:00Z", now)).toBe("20 Nov 2026");
   });
 });
+
+describe("errors without a stored code (documents processed before codes existed)", () => {
+  it("infers the sentence from the raw message", () => {
+    expect(errorSentence(null, "encrypted PDF")).toBe("This PDF is password-protected, so it can't be read.");
+    expect(errorSentence(null, "content does not match extension")).toBe("This file's content doesn't match its extension.");
+  });
+});
+
+describe("canRetry", () => {
+  it("only temporary failures are worth retrying", async () => {
+    const { canRetry } = await import("@/lib/text");
+    expect(canRetry("encrypted", "encrypted PDF")).toBe(false);
+    expect(canRetry(null, "encrypted PDF")).toBe(false);
+    expect(canRetry("corrupt", null)).toBe(false);
+    expect(canRetry("queue_unavailable", null)).toBe(true);
+    expect(canRetry("gave_up", null)).toBe(true);
+    expect(canRetry("internal", "internal error in finalize: x")).toBe(true);
+  });
+});

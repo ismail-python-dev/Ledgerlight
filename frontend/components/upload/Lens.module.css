@@ -1,0 +1,48 @@
+@property --rim { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+.wrap { position: relative; width: min(440px, 86vw); height: 200px; perspective: 900px; transition: width .5s var(--ease), height .5s var(--ease); }
+.compact { width: min(300px, 80vw); height: 76px; }
+
+.lens {
+  position: absolute; inset: 0; border-radius: 110px; transform-style: preserve-3d;
+  transition: transform .5s var(--ease), inset .6s var(--ease), box-shadow .4s;
+  background: linear-gradient(155deg, rgba(255,255,255,.8), rgba(255,255,255,.28) 55%, rgba(255,255,255,.5));
+  backdrop-filter: blur(26px) saturate(1.6) brightness(1.04); -webkit-backdrop-filter: blur(26px) saturate(1.6) brightness(1.04);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.95), inset 0 -24px 40px -24px rgba(110,120,230,.35),
+              0 40px 70px -36px rgba(50,70,170,.55), 0 0 0 1px rgba(255,255,255,.6);
+}
+.lens::before { /* iridescent rim */
+  content: ""; position: absolute; inset: -1.5px; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  background: conic-gradient(from var(--rim), #9db7ff, #d5b5ff, #a7ecd3, #ffc9de, #9db7ff);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: rim 8s linear infinite; opacity: .9;
+}
+@keyframes rim { to { --rim: 360deg; } }
+.lens::after { /* specular highlight following the pointer */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(160px 90px at var(--lx, 30%) var(--ly, 20%), rgba(255,255,255,.9), transparent 70%);
+  mix-blend-mode: soft-light;
+}
+.lens:focus-visible { box-shadow: var(--focus), 0 40px 70px -36px rgba(50,70,170,.55); }
+
+.content { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; transform: translateZ(30px); }
+.compact .content { flex-direction: row; gap: 12px; }
+.glyph { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+  background: rgba(255,255,255,.72); box-shadow: inset 0 0 0 1px rgba(255,255,255,.9), 0 6px 16px -8px rgba(60,80,170,.5); }
+.compact .glyph { width: 34px; height: 34px; border-radius: 11px; }
+.glyph svg { width: 20px; height: 20px; stroke: #3a4a8c; transition: transform .5s var(--ease); }
+.content strong { font-weight: 500; font-size: 17px; letter-spacing: -.01em; }
+.compact .content strong { font-size: 15px; }
+.content small { color: #5d6886; font-size: var(--fs-small); }
+
+.ring { position: absolute; inset: 0; border-radius: 110px; border: 1px solid rgba(120,135,235,.45); pointer-events: none; opacity: 0;
+  animation: ripple 4.2s cubic-bezier(.2,.7,.3,1) infinite; }
+.r2 { animation-delay: 1.4s; } .r3 { animation-delay: 2.8s; }
+@keyframes ripple { 0% { transform: scale(.96); opacity: .8; } 100% { transform: scale(1.32, 1.6); opacity: 0; } }
+
+.dragging .lens { inset: -18px -26px; box-shadow: inset 0 1px 1px #fff, inset 0 -30px 50px -24px rgba(110,120,230,.5), 0 50px 90px -30px rgba(80,90,220,.65), 0 0 0 1px rgba(255,255,255,.8); }
+.dragging .glyph svg { transform: translateY(4px) scale(1.12); }
+.dragging .ring { animation-duration: 1.6s; }
+
+@media (prefers-reduced-motion: reduce) { .ring, .lens::before { animation: none; } }

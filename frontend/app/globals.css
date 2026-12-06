@@ -74,6 +74,7 @@ mark { background: rgba(220, 199, 255, 0.75); color: var(--ink); border-radius: 
 
 main.page {
   position: relative;
+  overflow-x: clip; /* decorative ripples must never cause sideways scrolling */
   z-index: 2;
   max-width: 1180px;
   margin: 0 auto;

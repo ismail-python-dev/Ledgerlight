@@ -70,8 +70,30 @@ const ERROR_SENTENCES: Record<string, string> = {
   gave_up: "Processing kept failing on this file. Try again later.",
 };
 
+// same fragments as backend pipeline.ERROR_CODES, for documents stored before codes existed
+const RAW_FRAGMENTS: Array<[string, string]> = [
+  ["encrypted pdf", "encrypted"], ["empty file", "empty"], ["content does not match extension", "type_mismatch"],
+  ["too many pages", "too_many_pages"], ["unreadable image", "unreadable_image"],
+  ["unreadable spreadsheet", "unreadable_spreadsheet"], ["could not queue", "queue_unavailable"],
+  ["gave up", "gave_up"], ["failed after retries", "gave_up"], ["internal error", "internal"],
+  ["corrupt", "corrupt"],
+];
+
+function effectiveCode(code: string | null, raw: string | null): string | null {
+  if (code) return code;
+  const text = (raw ?? "").toLowerCase();
+  return RAW_FRAGMENTS.find(([fragment]) => text.includes(fragment))?.[1] ?? null;
+}
+
 export function errorSentence(code: string | null, raw: string | null): string {
-  return (code && ERROR_SENTENCES[code]) || raw || "Processing failed.";
+  const c = effectiveCode(code, raw);
+  return (c && ERROR_SENTENCES[c]) || raw || "Processing failed.";
+}
+
+/** Retrying only helps when the failure was temporary; a damaged or locked file stays damaged. */
+export function canRetry(code: string | null, raw: string | null): boolean {
+  const c = effectiveCode(code, raw);
+  return c === null || c === "queue_unavailable" || c === "gave_up" || c === "internal";
 }
 
 /** Backend snippets mark matches as «…». */
