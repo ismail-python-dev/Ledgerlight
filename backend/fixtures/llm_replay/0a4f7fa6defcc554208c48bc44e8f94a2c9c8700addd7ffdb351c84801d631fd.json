@@ -1,0 +1,4 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "response": "{\"invoice_number\": \"BILL-2023-23946\", \"invoice_date\": \"2025-09-30\", \"supplier_name\": \"Kara Group\", \"customer_name\": \"Kaur-Sinha\", \"subtotal\": 14466.84, \"tax\": 2604.03, \"total\": 17070.87, \"currency\": \"INR\", \"line_items\": [{\"description\": \"Shipping\", \"quantity\": 1, \"unit_price\": 2193.55, \"amount\": 2193.55}, {\"description\": \"Software licence\", \"quantity\": 25, \"unit_price\": 489.90, \"amount\": 12247.50}, {\"description\": \"Software licence\", \"quantity\": 1, \"unit_price\": 25.79, \"amount\": 25.79}], \"field_confidence\": {\"invoice_number\": 0.99, \"invoice_date\": 0.99, \"supplier_name\": 0.95, \"customer_name\": 0.95, \"subtotal\": 0.99, \"tax\": 0.99, \"total\": 0.99, \"currency\": 0.99}}"
+}

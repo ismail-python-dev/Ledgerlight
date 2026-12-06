@@ -1,0 +1,4 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "response": "{\"invoice_number\": \"INV-2026-37160\", \"invoice_date\": \"2026-05-21\", \"supplier_name\": \"Sundaram, Koshy and Pau\", \"customer_name\": \"Bahri, Samra and Keer\", \"subtotal\": null, \"tax\": null, \"total\": 6179.33, \"currency\": \"INR\", \"line_items\": [{\"description\": \"Monitor 27in\", \"quantity\": 25, \"unit_price\": 241.81, \"amount\": 6045.25}, {\"description\": \"Cloud hosting (monthly)\", \"quantity\": 1, \"unit_price\": 134.08, \"amount\": 134.08}], \"field_confidence\": {\"invoice_number\": 0.99, \"invoice_date\": 0.99, \"supplier_name\": 0.99, \"customer_name\": 0.99, \"subtotal\": 0, \"tax\": 0, \"total\": 0.99, \"currency\": 0.99}}"
+}

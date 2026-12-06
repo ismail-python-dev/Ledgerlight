@@ -1,0 +1,4 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "response": "{\"invoice_number\": \"INV-2024-71010\", \"invoice_date\": \"2024-11-15\", \"supplier_name\": \"Patel, Quinn and Dobson\", \"customer_name\": \"Norris Inc\", \"subtotal\": 20553.75, \"tax\": 4110.75, \"total\": 24664.50, \"currency\": \"GBP\", \"line_items\": [{\"description\": \"Shipping\", \"quantity\": 2, \"unit_price\": 1213.28, \"amount\": 2426.56}, {\"description\": \"Desk lamp\", \"quantity\": 5, \"unit_price\": 2427.35, \"amount\": 12136.75}, {\"description\": \"Cloud hosting (monthly)\", \"quantity\": 3, \"unit_price\": 1796.17, \"amount\": 5388.51}, {\"description\": \"Standing desk\", \"quantity\": 1, \"unit_price\": 601.93, \"amount\": 601.93}], \"field_confidence\": {\"invoice_number\": 0.95, \"invoice_date\": 0.95, \"supplier_name\": 0.95, \"customer_name\": 0.95, \"subtotal\": 0.95, \"tax\": 0.95, \"total\": 0.95, \"currency\": 0.95}}"
+}

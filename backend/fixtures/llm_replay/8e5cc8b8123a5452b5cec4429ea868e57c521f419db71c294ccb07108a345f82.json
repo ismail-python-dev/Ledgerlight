@@ -1,0 +1,4 @@
+{
+ "model": "nvidia/nemotron-3.5-super-vl:free",
+ "response": "{\"invoice_number\": \"RE-2024-30256\", \"invoice_date\": \"2026-07-12\", \"supplier_name\": \"Schmitt, Reeves and Mejia\", \"customer_name\": \"Chark-Senith\", \"subtotal\": 42439.2, \"tax\": 3395.14, \"total\": 45634.44, \"currency\": \"USD\", \"line_items\": [], \"field_confidence\": {\"invoice_number\": 0.97, \"invoice_date\": 0.9, \"supplier_name\": 0.96, \"customer_name\": 0.92, \"subtotal\": 0.96, \"tax\": 0.96, \"total\": 0.96, \"currency\": 0.99}}"
+}
