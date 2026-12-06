@@ -37,3 +37,34 @@ export const postJson = <T>(path: string, body?: unknown) =>
   });
 export const patchJson = <T>(path: string, body: unknown) =>
   request<T>(path, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+// ---------------------------------------------------------------- endpoints
+import type {
+  DocumentDetail, DocumentList, FailedJob, InvoiceOut, InvoicePatch, SearchHit, SearchParams, SheetTable, Stats,
+  StatusOut, DocumentOut,
+} from "./types";
+
+function qs(params: Record<string, unknown>): string {
+  const sp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) {
+    if (v === undefined || v === null || v === "") continue;
+    sp.set(k, String(v));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export const listDocuments = (p: { status?: string; q?: string; limit?: number; offset?: number } = {}) =>
+  getJson<DocumentList>(`documents${qs(p)}`);
+export const getDocument = (id: number) => getJson<DocumentDetail>(`documents/${id}`);
+export const getStatus = (id: number) => getJson<StatusOut>(`documents/${id}/status`);
+export const reprocess = (id: number) => postJson<DocumentOut>(`documents/${id}/reprocess`);
+export const getInvoice = (id: number) => getJson<InvoiceOut>(`invoices/${id}`);
+export const patchInvoice = (id: number, body: InvoicePatch) => patchJson<InvoiceOut>(`invoices/${id}`, body);
+export const search = (p: SearchParams) => getJson<SearchHit[]>(`search${qs(p as Record<string, unknown>)}`);
+export const stats = () => getJson<Stats>("stats");
+export const failedJobs = () => getJson<FailedJob[]>("jobs");
+export const tables = (id: number) => getJson<SheetTable[]>(`documents/${id}/tables`);
+export const fileUrl = (id: number) => `${API_BASE}/documents/${id}/file`;
+export const pageImageUrl = (id: number, page: number, width = 1200) =>
+  `${API_BASE}/documents/${id}/pages/${page}/image?width=${width}`;
