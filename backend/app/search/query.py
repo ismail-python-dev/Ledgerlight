@@ -187,10 +187,19 @@ def _windows(text: str) -> list[str]:
 
 
 def invoice_summary(inv: Invoice) -> str:
+    parts = [f"Invoice {inv.invoice_number or 'without a number'}"]
+    if inv.supplier_name:
+        parts.append(f"from {inv.supplier_name}")
+    if inv.customer_name:
+        parts.append(f"to {inv.customer_name}")
+    if inv.invoice_date:
+        parts.append(f"dated {inv.invoice_date}")
+    if inv.total is not None:
+        parts.append(f"total {inv.total}")
+    if inv.currency:
+        parts.append(inv.currency)
     items = ", ".join(li.description for li in inv.line_items[:20] if li.description)
-    return (f"Invoice {inv.invoice_number or '?'} from {inv.supplier_name or '?'} to {inv.customer_name or '?'} "
-            f"dated {inv.invoice_date or '?'} total {inv.total if inv.total is not None else '?'} "
-            f"{inv.currency or ''}. Items: {items}").strip()
+    return " ".join(parts) + "." + (f" Items: {items}" if items else "")
 
 
 def index_document(session: Session, document_id: int) -> int:

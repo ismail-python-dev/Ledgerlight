@@ -77,3 +77,12 @@ def test_sql_injection_safe(db_session):
     for mode in ("keyword", "semantic", "hybrid"):
         search(db_session, "'; drop table invoices;--", mode=mode)
     assert db_session.execute(text("select count(*) from invoices")).scalar() == 2
+
+
+def test_summary_without_items_has_no_dangling_label():
+    from app.models import Invoice
+    from app.search.query import invoice_summary
+    inv = Invoice(invoice_number="A-1", supplier_name="Acme", customer_name=None, currency="GBP")
+    inv.line_items = []
+    text_ = invoice_summary(inv)
+    assert "Items" not in text_ and text_.endswith("GBP.")
