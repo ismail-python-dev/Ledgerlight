@@ -57,7 +57,7 @@ def detect_type(data: bytes, filename: str) -> FileType:
     magic = _sniff(data, ext_type)
 
     if ext_type is None:
-        if magic is None:
+        if ext or magic is None:  # a named type we do not take (.docx, .txt...): refuse; no extension: trust content
             raise UnsupportedFileError(f"unsupported file type: {ext or 'no extension'}")
         return magic
     if ext_type == FileType.CSV:

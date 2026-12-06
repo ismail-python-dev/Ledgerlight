@@ -53,6 +53,16 @@ def test_detect_unknown():
         detect_type(buf.getvalue(), "a.docx")
 
 
+def test_unsupported_extension_is_rejected_even_if_content_is_readable():
+    # a workbook renamed to .docx: the user sent a file type we do not take
+    with pytest.raises(UnsupportedFileError):
+        detect_type(make_xlsx({"S": [["a", "b"]]}), "a.docx")
+
+
+def test_no_extension_falls_back_to_content():
+    assert detect_type(make_xlsx({"S": [["a", "b"]]}), "upload") == FileType.XLSX
+
+
 def test_detect_truncated_xlsx_is_still_xlsx():
     # the spreadsheet parser reports it as unreadable, not the type detector
     data = make_xlsx({"S": [["a", "b"]]})
