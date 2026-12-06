@@ -9,7 +9,7 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (BigInteger, Boolean, Computed, Date, DateTime, Float, ForeignKey, Index, Integer,
                         Numeric, String, Text, func)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, object_session, relationship
 
 EMBED_DIM = 384
 
@@ -115,6 +115,22 @@ class Invoice(Base):
         "|| coalesce(customer_name,''))", persisted=True))
 
     document: Mapped[Document] = relationship(back_populates="invoices")
+
+    # summaries for the web app (validation_errors is ordered by id: errors are reported first)
+    @property
+    def issue_count(self) -> int:
+        return len(self.validation_errors)
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for e in self.validation_errors if e.severity == "error")
+
+    @property
+    def top_issue(self) -> str | None:
+        first = next((e for e in self.validation_errors if e.severity == "error"), None) or \
+            next(iter(self.validation_errors), None)
+        return first.message if first else None
+
     line_items: Mapped[list[LineItem]] = relationship(back_populates="invoice", cascade="all, delete-orphan",
                                                       order_by="LineItem.position")
     validation_errors: Mapped[list[ValidationError]] = relationship(
@@ -148,6 +164,13 @@ class ValidationError(Base):
     created_at: Mapped[datetime] = _ts()
 
     invoice: Mapped[Invoice] = relationship(back_populates="validation_errors")
+
+    @property
+    def related_document_id(self) -> int | None:
+        if self.related_invoice_id is None:
+            return None
+        other = object_session(self).get(Invoice, self.related_invoice_id)
+        return other.document_id if other else None
 
 
 class Correction(Base):

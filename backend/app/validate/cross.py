@@ -57,10 +57,12 @@ def check_cross_document(session: Session, inv: Invoice) -> list[Issue]:
                  if getattr(inv, f) is not None and getattr(other, f) is not None and getattr(inv, f) != getattr(other, f)]
         if not diffs:
             issues.append(Issue(code="DUPLICATE_INVOICE", field="invoice_number", severity="warning",
-                                message=f"duplicate of invoice {other.id} in {filename}"))
+                                message=f"duplicate of invoice {other.id} in {filename}",
+                                related_invoice_id=other.id))
         else:
             detail = "; ".join(f"{f}: {_fmt(getattr(inv, f))} here vs {_fmt(getattr(other, f))} in {filename}"
                                for f in diffs)
             issues.append(Issue(code="CROSS_DOC_MISMATCH", field=diffs[0], severity="error",
-                                message=f"same invoice as {other.id} but values differ — {detail}"))
+                                message=f"same invoice as {other.id} but values differ — {detail}",
+                                related_invoice_id=other.id))
     return issues

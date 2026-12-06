@@ -39,7 +39,7 @@ def _get_doc(session: Session, doc_id: int) -> Document:
 
 
 @router.post("", status_code=202, response_model=list[UploadResult])
-@limiter.limit("20/minute")
+@limiter.limit("120/minute")  # the web app sends one request per file
 def upload(request: Request, files: list[UploadFile] = File(...), session: Session = Depends(get_session)):
     """Sync handler: FastAPI runs it in a worker thread, so hashing and storing a 200 MB file
     does not stall other requests."""

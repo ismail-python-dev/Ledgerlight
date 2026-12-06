@@ -22,6 +22,7 @@ class Issue(BaseModel):
     field: str | None = None
     severity: Literal["error", "warning"]
     message: str
+    related_invoice_id: int | None = None  # the other invoice of a duplicate / mismatch
 
 
 def _money(d: Decimal | None) -> str:

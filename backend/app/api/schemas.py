@@ -44,6 +44,9 @@ class InvoiceSummary(Orm):
     total: Decimal | None
     currency: str | None
     needs_review: bool
+    issue_count: int = 0
+    error_count: int = 0
+    top_issue: str | None = None
 
 
 class DocumentOut(Orm):
@@ -103,6 +106,16 @@ class ValidationErrorOut(Orm):
     field: str | None
     severity: str
     message: str
+    related_invoice_id: int | None = None
+    related_document_id: int | None = None
+
+
+class StatsOut(BaseModel):
+    documents: int
+    invoices: int
+    needs_review: int
+    failed: int
+    processing: int
 
 
 class CorrectionOut(Orm):

@@ -102,8 +102,11 @@ class FakeLLM:
         self.calls += 1
         if self.fail:
             raise TimeoutError("model timed out")
-        m = re.search(r"Invoice No:\s*(\S+)", messages[-1]["content"])
-        return json.dumps({**INVOICE_FIELDS, "invoice_number": m.group(1) if m else None})
+        text = messages[-1]["content"]
+        m = re.search(r"Invoice No:\s*(\S+)", text)
+        d = re.search(r"Invoice Date:\s*(\S+)", text)
+        return json.dumps({**INVOICE_FIELDS, "invoice_number": m.group(1) if m else None,
+                           "invoice_date": d.group(1) if d else None})
 
 
 @pytest.fixture

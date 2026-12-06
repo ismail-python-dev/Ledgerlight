@@ -312,7 +312,7 @@ def revalidate(session: Session, inv: Invoice) -> None:
         issues = validate_invoice(fields) + meta_issues + check_cross_document(session, inv)
     session.execute(delete(ValidationError).where(ValidationError.invoice_id == inv.id))
     session.add_all(ValidationError(invoice_id=inv.id, code=i.code, field=i.field, severity=i.severity,
-                                    message=i.message) for i in issues)
+                                    message=i.message, related_invoice_id=i.related_invoice_id) for i in issues)
     inv.needs_review = needs_review(issues, fields)
     session.flush()
 

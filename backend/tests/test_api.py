@@ -183,8 +183,8 @@ def test_request_id_header(client):
 
 
 def test_rate_limit_uploads(client):
-    codes = [post(client, ("n.docx", b"PKx")).status_code for _ in range(21)]
-    assert codes[:20] == [415] * 20 and codes[20] == 429
+    codes = [post(client, ("n.docx", b"PKx")).status_code for _ in range(121)]
+    assert codes[:120] == [415] * 120 and codes[120] == 429  # 120 uploads a minute per key
 
 
 def test_status_after_reprocess_counts_only_the_new_run(client, monkeypatch):

@@ -50,6 +50,7 @@ class SearchHit(BaseModel):
     currency: str | None = None
     invoice_date: date | None = None
     needs_review: bool | None = None
+    top_issue: str | None = None
 
 
 def _conditions(f: SearchFilters) -> list:
@@ -85,7 +86,7 @@ def _hit(row, score: float, snippet: str = "", page_no: int | None = None) -> Se
         invoice_id=inv.id if inv else None, document_id=doc.id, filename=doc.filename, page_no=page_no,
         snippet=snippet, score=score,
         **({k: getattr(inv, k) for k in ("invoice_number", "supplier_name", "customer_name", "total", "currency",
-                                          "invoice_date", "needs_review")} if inv else {}))
+                                          "invoice_date", "needs_review", "top_issue")} if inv else {}))
 
 
 def _dedupe(hits: list[SearchHit]) -> list[SearchHit]:
@@ -141,20 +142,24 @@ def _semantic(session: Session, q: str, f: SearchFilters, n: int) -> list[Search
 
 
 def search(session: Session, q: str | None, mode: Literal["keyword", "semantic", "hybrid"] = "hybrid",
-           filters: SearchFilters | None = None, limit: int = 20, offset: int = 0) -> list[SearchHit]:
+           filters: SearchFilters | None = None, limit: int = 20, offset: int = 0,
+           sort: Literal["relevance", "newest", "date"] = "relevance") -> list[SearchHit]:
+    """sort: relevance (text queries), newest (most recently extracted first), date (invoice date)."""
     f = filters or SearchFilters()
     q = (q or "").strip()
     if not q:
+        order = ((Invoice.created_at.desc(), Invoice.id.desc()) if sort == "newest"
+                 else (Invoice.invoice_date.desc().nulls_last(), Invoice.id.desc()))
         rows = session.execute(
             select(Document, Invoice).join(Invoice, Invoice.document_id == Document.id).where(*_conditions(f))
-            .order_by(Invoice.invoice_date.desc().nulls_last(), Invoice.id.desc()).offset(offset).limit(limit)).all()
+            .order_by(*order).offset(offset).limit(limit)).all()
         return [_hit(r, 1.0, page_no=r.Invoice.page_start) for r in rows]
 
     n = offset + limit
     if mode == "keyword":
-        return _keyword(session, q, f, n)[offset:n]
+        return _sorted(_keyword(session, q, f, n), sort)[offset:n]
     if mode == "semantic":
-        return _semantic(session, q, f, n)[offset:n]
+        return _sorted(_semantic(session, q, f, n), sort)[offset:n]
     fused: dict[tuple, tuple[float, SearchHit]] = {}
     for ranked in (_keyword(session, q, f, n * 2), _semantic(session, q, f, n * 2)):
         for rank, h in enumerate(ranked):
@@ -162,7 +167,15 @@ def search(session: Session, q: str | None, mode: Literal["keyword", "semantic",
             score = fused.get(key, (0.0, h))[0] + 1.0 / (RRF_K + rank + 1)
             fused[key] = (score, fused.get(key, (0.0, h))[1])
     out = [h.model_copy(update={"score": s}) for s, h in sorted(fused.values(), key=lambda x: -x[0])]
-    return out[offset:n]
+    return _sorted(out, sort)[offset:n]
+
+
+def _sorted(hits: list[SearchHit], sort: str) -> list[SearchHit]:
+    if sort == "newest":  # invoice ids grow with extraction time
+        return sorted(hits, key=lambda h: -(h.invoice_id or 0))
+    if sort == "date":
+        return sorted(hits, key=lambda h: (h.invoice_date is None, -(h.invoice_date.toordinal() if h.invoice_date else 0)))
+    return hits
 
 
 def _windows(text: str) -> list[str]:

@@ -77,3 +77,61 @@ def test_error_code_unreadable_spreadsheet(client):
         z.writestr("xl/workbook.xml", b"\x00garbage")
     doc = upload(client, "broken.xlsx", buf.getvalue())
     assert status(client, doc["id"])["error_code"] == "unreadable_spreadsheet"
+
+
+# ---- Task 2: issue summaries, related invoices, sort, stats, rate limit ---------------------
+def detail(client, doc_id):
+    return client.get(f"/api/documents/{doc_id}", headers=H).json()
+
+
+def test_document_detail_issue_summary(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    inv = detail(client, doc["id"])["invoices"][0]
+    assert inv["issue_count"] == 0 and inv["error_count"] == 0 and inv["top_issue"] is None
+    client.patch(f"/api/invoices/{inv['id']}", headers=H, json={"fields": {"total": "125"}, "corrected_by": "qa"})
+    inv = detail(client, doc["id"])["invoices"][0]
+    assert inv["error_count"] >= 1 and "subtotal" in inv["top_issue"]
+
+
+def test_cross_issue_links_related(client):
+    pdf = upload(client, "inv.pdf", make_text_pdf([INVOICE_TEXT]))
+    rows = [r[:] for r in SHEET_ROWS[:3]]
+    for r in rows[1:]:
+        r[10] = 125
+    xl = upload(client, "erp.xlsx", make_xlsx({"AP": rows}))
+    pdf_inv = detail(client, pdf["id"])["invoices"][0]["id"]
+    xl_inv = detail(client, xl["id"])["invoices"][0]["id"]
+    for mine, other, other_doc in ((pdf_inv, xl_inv, xl["id"]), (xl_inv, pdf_inv, pdf["id"])):
+        issues = client.get(f"/api/invoices/{mine}", headers=H).json()["validation_errors"]
+        cross = [i for i in issues if i["code"] == "CROSS_DOC_MISMATCH"]
+        assert cross and cross[0]["related_invoice_id"] == other and cross[0]["related_document_id"] == other_doc
+
+
+def test_search_sort_newest(client):
+    a = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    # b is uploaded later but carries an older invoice date: "newest" must follow upload order
+    b = upload(client, "b.pdf", make_text_pdf([INVOICE_TEXT.replace("INV-1001", "INV-2002")
+                                                .replace("2026-03-15", "2020-01-01")]))
+    hits = client.get("/api/search", headers=H, params={"sort": "newest"}).json()
+    assert [h["document_id"] for h in hits] == [b["id"], a["id"]]
+
+
+def test_search_hit_top_issue(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    inv = detail(client, doc["id"])["invoices"][0]["id"]
+    client.patch(f"/api/invoices/{inv}", headers=H, json={"fields": {"total": "125"}, "corrected_by": "qa"})
+    hit = client.get("/api/search", headers=H, params={"needs_review": "true"}).json()[0]
+    assert "subtotal" in hit["top_issue"]
+
+
+def test_stats_counts(client):
+    upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    upload(client, "locked.pdf", make_encrypted_pdf())
+    s = client.get("/api/stats", headers=H).json()
+    assert s == {"documents": 2, "invoices": 1, "needs_review": 0, "failed": 1, "processing": 0}
+
+
+def test_upload_limit_allows_one_request_per_file(client):
+    codes = [client.post("/api/documents", headers=H, files=[("files", ("n.docx", b"PK\x03\x04x"))]).status_code
+             for _ in range(30)]
+    assert 429 not in codes
