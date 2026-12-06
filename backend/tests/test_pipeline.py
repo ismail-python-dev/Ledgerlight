@@ -107,6 +107,14 @@ def test_duplicate_upload_returns_existing(clean_db, llm):
     assert created1 and not created2 and first.id == second.id
 
 
+def test_unsupported_name_is_refused_even_if_same_bytes_were_accepted_before(clean_db, llm):
+    from app.ingest.types import UnsupportedFileError
+    data = make_xlsx({"S": SHEET_ROWS[:2]})
+    pipeline.create_document(clean_db, "a.xlsx", data)
+    with pytest.raises(UnsupportedFileError):
+        pipeline.create_document(clean_db, "a.docx", data)
+
+
 def test_cross_document_mismatch_flags_both(clean_db, llm):
     pdf_doc = upload(clean_db, "inv.pdf", make_text_pdf([INVOICE_TEXT]))
     rows = [r[:] for r in SHEET_ROWS[:3]]

@@ -60,15 +60,15 @@ def create_document(session: Session, filename: str, data: bytes) -> tuple[Docum
     Raises UnsupportedFileError for types we do not accept. A file whose content is unreadable or does
     not match its extension is stored as a `failed` document so the user sees why.
     """
+    error, code, ftype = None, None, None
+    try:  # first: a name we do not accept is refused even if the same bytes came in before under another name
+        ftype = detect_type(data, filename)
+    except CorruptFileError as e:
+        error, code = str(e), error_code_for(e)
     sha = hashlib.sha256(data).hexdigest()
     existing = session.scalar(select(Document).where(Document.sha256 == sha))
     if existing:
         return existing, False
-    error, code, ftype = None, None, None
-    try:
-        ftype = detect_type(data, filename)
-    except CorruptFileError as e:
-        error, code = str(e), error_code_for(e)
     key = storage.original_key(sha)
     storage.put_bytes(key, data, CONTENT_TYPES.get(ftype, "application/octet-stream"))
     doc = Document(filename=filename[:512], file_type=ftype.value if ftype else filename.rsplit(".", 1)[-1][:8].lower(),
