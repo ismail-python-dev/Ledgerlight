@@ -11,6 +11,7 @@ os.environ["LLM_MODE"] = "replay"
 _base = os.environ.get("DATABASE_URL", "postgresql+psycopg://invoices:invoices@localhost:5432/invoices")
 os.environ["DATABASE_URL"] = _base.rsplit("/", 1)[0] + "/invoices_test"
 os.environ["S3_BUCKET"] = "test-documents"
+os.environ["CELERY_EAGER"] = "1"  # tasks run synchronously in-process
 
 import pytest  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
@@ -70,3 +71,16 @@ def fake_embed(monkeypatch):
     """No test downloads or runs the real embedding model."""
     monkeypatch.setattr("app.search.embed.embed_texts", _fake_embed)
     return _fake_embed
+
+
+@pytest.fixture
+def clean_db(migrated_db):
+    """Committed data (Celery tasks use their own sessions); tables emptied before each test."""
+    from app import storage
+    from app.db import SessionLocal
+    with migrated_db.begin() as c:
+        c.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
+    storage.ensure_bucket()
+    session = SessionLocal()
+    yield session
+    session.close()
