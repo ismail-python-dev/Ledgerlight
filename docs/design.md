@@ -19,7 +19,7 @@ Next.js UI ──HTTP──> FastAPI (api) ──> Postgres + pgvector
 
 * **Single database:** PostgreSQL 16 with pgvector. Full-text search uses `tsvector` with GIN indexes; semantic search uses `vector(384)` with HNSW. There is no Mongo and no separate vector DB.
 * **Queue:** Celery with a Redis broker. Large PDFs fan out to one job per page (a chord), and a finalize job then segments, extracts, validates and indexes.
-* **Files:** stored in MinIO (S3 API) under `documents/{sha256}/original` and `.../pages/{n}.png`. The DB stores only the key, size and sha256. Production swaps MinIO for S3 through config alone.
+* **Files:** stored in SeaweedFS (S3 API; MinIO stopped publishing free Docker images) under `documents/{sha256}/original` and `.../pages/{n}.png`. The DB stores only the key, size and sha256. Production swaps MinIO for S3 through config alone.
 * **Language:** Python 3.11 for the backend (the OCR and pandas ecosystem). The spec allows alternatives to NestJS, and one language for the API and worker keeps the shared pipeline code in one place.
 * **OCR:** Tesseract 5 through `pytesseract`, plus PyMuPDF for the PDF text layer and page rendering. A page uses OCR only when its text layer has fewer than 50 non-space characters. Images are pre-processed: grayscale, autocontrast, upscaled to at least 1600 px wide, and median-filtered.
 * **LLM:** `nvidia/nemotron-3.5-super-vl:free` via OpenRouter, configured by `LLM_BASE_URL`, `LLM_MODEL` and `OPENROUTER_API_KEY`. JSON output is validated by Pydantic and amounts are normalized. `LLM_MODE=live|record|replay`: replay serves recorded responses from `fixtures/llm_replay/` so tests, CI and the demo run without a key.
