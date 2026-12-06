@@ -41,9 +41,13 @@ def sample_ids(data: str | Path, samples: str | Path | None) -> list[tuple[str, 
     seen: set[str] = set()
 
     def add(i: str, group: str) -> None:
-        if i not in seen and labels[i]["category"] not in NEVER:
-            seen.add(i)
-            out.append((i, group))
+        if i in seen or labels[i]["category"] in NEVER:
+            return
+        seen.add(i)
+        partner = labels[i].get("pair_with")
+        if partner and partner in labels and partner not in seen:
+            add(partner, group)  # a cross-check needs both files: the partner goes first
+        out.append((i, group))
 
     by_cat: dict[str, list[str]] = defaultdict(list)
     by_src: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
