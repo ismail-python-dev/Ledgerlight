@@ -7,11 +7,13 @@ from sqlalchemy.orm import Session
 from .. import pipeline, storage
 from ..config import get_settings
 from ..db import get_session
-from ..ingest.types import CONTENT_TYPES, FileType, UnsupportedFileError
+from ..ingest.render import render_page
+from ..ingest.sheet import parse_spreadsheet
+from ..ingest.types import CONTENT_TYPES, CorruptFileError, FileType, UnsupportedFileError
 from ..models import DocStatus, Document, Invoice, JobStage, JobStatus, Page, ProcessingJob
 from ..tasks import process_document
 from .deps import limiter, require_api_key
-from .schemas import DocumentDetail, DocumentList, DocumentOut, PageOut, StatusOut, UploadResult
+from .schemas import DocumentDetail, DocumentList, DocumentOut, PageOut, SheetTableOut, StatusOut, UploadResult
 
 router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=[Depends(require_api_key)])
 MAX_FILES = 50
@@ -162,6 +164,40 @@ def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session))
     if page is None:
         raise HTTPException(404, "page not found")
     return page
+
+
+@router.get("/{doc_id}/pages/{page_no}/image")
+def get_page_image(doc_id: int, page_no: int, width: int = 1200, session: Session = Depends(get_session)):
+    """PNG of one PDF page or image frame, rendered on first request and cached in object storage."""
+    doc = _get_doc(session, doc_id)
+    if doc.file_type not in FileType._value2member_map_ or FileType(doc.file_type).is_sheet:
+        raise HTTPException(404, "no page image for spreadsheets")
+    width = max(200, min(width, 2000))
+    key = f"documents/{doc.sha256}/render/{page_no}-{width}.png"
+    if storage.exists(key):
+        png = storage.get_bytes(key)
+    else:
+        try:
+            png = render_page(storage.get_bytes(doc.storage_key), FileType(doc.file_type), page_no, width)
+        except IndexError:
+            raise HTTPException(404, "page not found") from None
+        except CorruptFileError as e:
+            raise HTTPException(422, str(e)) from e
+        storage.put_bytes(key, png, "image/png")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@router.get("/{doc_id}/tables", response_model=list[SheetTableOut])
+def get_tables(doc_id: int, session: Session = Depends(get_session)):
+    """The parsed sheets of a spreadsheet document."""
+    doc = _get_doc(session, doc_id)
+    if doc.file_type not in FileType._value2member_map_ or not FileType(doc.file_type).is_sheet:
+        raise HTTPException(404, "tables exist only for spreadsheets")
+    try:
+        tables = parse_spreadsheet(storage.get_bytes(doc.storage_key), FileType(doc.file_type))
+    except CorruptFileError as e:
+        raise HTTPException(422, str(e)) from e
+    return [SheetTableOut(sheet=t.sheet, header=t.header, rows=t.rows) for t in tables]
 
 
 @router.post("/{doc_id}/reprocess", status_code=202, response_model=DocumentOut)

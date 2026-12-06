@@ -135,3 +135,70 @@ def test_upload_limit_allows_one_request_per_file(client):
     codes = [client.post("/api/documents", headers=H, files=[("files", ("n.docx", b"PK\x03\x04x"))]).status_code
              for _ in range(30)]
     assert 429 not in codes
+
+
+# ---- Task 3: rendered page images and sheet tables ------------------------------------------
+def png_size(data: bytes) -> tuple[int, int]:
+    import io
+    from PIL import Image
+    assert data[:4] == b"\x89PNG"
+    return Image.open(io.BytesIO(data)).size
+
+
+def test_page_image_pdf(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT, "page two"]))
+    r = client.get(f"/api/documents/{doc['id']}/pages/2/image", headers=H)
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png"
+    assert png_size(r.content)[0] == 1200 and "max-age" in r.headers["cache-control"]
+
+
+def test_page_image_width_param(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    r = client.get(f"/api/documents/{doc['id']}/pages/1/image", headers=H, params={"width": 300})
+    assert png_size(r.content)[0] == 300
+    r = client.get(f"/api/documents/{doc['id']}/pages/1/image", headers=H, params={"width": 99999})
+    assert png_size(r.content)[0] == 2000
+
+
+def test_page_image_tiff_frame_2(client):
+    from tests.factories import make_multipage_tiff
+    doc = upload(client, "scan.tiff", make_multipage_tiff([INVOICE_TEXT, "second frame"]))
+    r = client.get(f"/api/documents/{doc['id']}/pages/2/image", headers=H, params={"width": 400})
+    assert r.status_code == 200 and png_size(r.content)[0] == 400
+
+
+def test_page_image_cached(client, monkeypatch):
+    from app.api import routes_documents
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    calls = []
+    real = routes_documents.render_page
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+    monkeypatch.setattr(routes_documents, "render_page", counting)
+    for _ in range(2):
+        assert client.get(f"/api/documents/{doc['id']}/pages/1/image", headers=H, params={"width": 500}).status_code == 200
+    assert len(calls) == 1
+
+
+def test_page_image_out_of_range_404(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    assert client.get(f"/api/documents/{doc['id']}/pages/5/image", headers=H).status_code == 404
+
+
+def test_page_image_spreadsheet_404(client):
+    doc = upload(client, "x.xlsx", make_xlsx({"A": SHEET_ROWS}))
+    assert client.get(f"/api/documents/{doc['id']}/pages/1/image", headers=H).status_code == 404
+
+
+def test_tables_xlsx(client):
+    doc = upload(client, "x.xlsx", make_xlsx({"AP": SHEET_ROWS, "Second": [["Title only"], [], ["Invoice No", "Total"], ["Z-1", 5]]}))
+    tables = client.get(f"/api/documents/{doc['id']}/tables", headers=H).json()
+    assert [t["sheet"] for t in tables] == ["AP", "Second"]
+    assert tables[1]["header"] == ["Invoice No", "Total"] and tables[1]["rows"] == [["Z-1", "5"]]
+
+
+def test_tables_on_pdf_404(client):
+    doc = upload(client, "a.pdf", make_text_pdf([INVOICE_TEXT]))
+    assert client.get(f"/api/documents/{doc['id']}/tables", headers=H).status_code == 404

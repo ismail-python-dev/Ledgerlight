@@ -50,3 +50,11 @@ def get_bytes(key: str) -> bytes:
 def check() -> None:
     """Raise if the bucket is unreachable (used by /health)."""
     _client().head_bucket(Bucket=_bucket())
+
+
+def exists(key: str) -> bool:
+    try:
+        _client().head_object(Bucket=_bucket(), Key=key)
+        return True
+    except ClientError:
+        return False

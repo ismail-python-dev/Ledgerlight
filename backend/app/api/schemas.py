@@ -142,3 +142,9 @@ class InvoicePatch(BaseModel):
     fields: dict[str, Any] = Field(default_factory=dict)
     line_items: list[dict[str, Any]] | None = None
     corrected_by: str = Field(min_length=1, max_length=128)
+
+
+class SheetTableOut(BaseModel):
+    sheet: str
+    header: list[str]
+    rows: list[list[str]]
