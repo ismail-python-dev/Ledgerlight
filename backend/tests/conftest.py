@@ -48,3 +48,25 @@ def db_session(migrated_db):
     session.close()
     trans.rollback()
     conn.close()
+
+
+def _fake_embed(texts):
+    """Deterministic offline stand-in for the embedding model: hashed bag of words, L2-normalised."""
+    import hashlib
+    import math
+    import re
+    out = []
+    for t in texts:
+        v = [0.0] * 384
+        for w in re.findall(r"[a-z0-9]+", t.lower()):
+            v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 384] += 1.0
+        n = math.sqrt(sum(x * x for x in v)) or 1.0
+        out.append([x / n for x in v])
+    return out
+
+
+@pytest.fixture(autouse=True)
+def fake_embed(monkeypatch):
+    """No test downloads or runs the real embedding model."""
+    monkeypatch.setattr("app.search.embed.embed_texts", _fake_embed)
+    return _fake_embed
