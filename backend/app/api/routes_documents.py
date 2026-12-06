@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,9 +22,9 @@ class TooLarge(Exception):
     pass
 
 
-async def _read_capped(f: UploadFile, limit: int) -> bytes:
+def _read_capped(f: UploadFile, limit: int) -> bytes:
     buf = bytearray()
-    while chunk := await f.read(CHUNK):
+    while chunk := f.file.read(CHUNK):
         buf += chunk
         if len(buf) > limit:
             raise TooLarge
@@ -38,7 +40,9 @@ def _get_doc(session: Session, doc_id: int) -> Document:
 
 @router.post("", status_code=202, response_model=list[UploadResult])
 @limiter.limit("20/minute")
-async def upload(request: Request, files: list[UploadFile] = File(...), session: Session = Depends(get_session)):
+def upload(request: Request, files: list[UploadFile] = File(...), session: Session = Depends(get_session)):
+    """Sync handler: FastAPI runs it in a worker thread, so hashing and storing a 200 MB file
+    does not stall other requests."""
     if not 1 <= len(files) <= MAX_FILES:
         raise HTTPException(422, f"send between 1 and {MAX_FILES} files")
     limit = get_settings().max_upload_mb * 1024 * 1024
@@ -47,7 +51,7 @@ async def upload(request: Request, files: list[UploadFile] = File(...), session:
     for f in files:
         name = (f.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1]
         try:
-            data = await _read_capped(f, limit)
+            data = _read_capped(f, limit)
             doc, created = pipeline.create_document(session, name, data)
         except TooLarge:
             rejected_codes.append(413)
@@ -59,7 +63,11 @@ async def upload(request: Request, files: list[UploadFile] = File(...), session:
             results.append(UploadResult(id=None, filename=name, status="rejected", error=str(e)))
             continue
         if created and doc.status == DocStatus.queued.value:
-            process_document.delay(doc.id)
+            try:
+                process_document.delay(doc.id)
+            except Exception as e:  # noqa: BLE001 - broker down: say so instead of leaving it queued forever
+                pipeline.fail_document(session, doc.id, f"could not queue for processing ({type(e).__name__}); "
+                                                        "use reprocess when the service is back")
             session.refresh(doc)
         results.append(UploadResult(id=doc.id, filename=name, status=doc.status, error=doc.error,
                                     duplicate_of=None if created else doc.id))
@@ -131,8 +139,10 @@ def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session))
 @router.post("/{doc_id}/reprocess", status_code=202, response_model=DocumentOut)
 def reprocess(doc_id: int, session: Session = Depends(get_session)):
     doc = _get_doc(session, doc_id)
-    if doc.status in (DocStatus.processing.value, DocStatus.queued.value):
-        raise HTTPException(409, f"document is {doc.status}")
+    stale_before = datetime.now(timezone.utc) - timedelta(minutes=get_settings().stale_minutes)
+    if doc.status in (DocStatus.processing.value, DocStatus.queued.value) and doc.updated_at > stale_before:
+        raise HTTPException(409, f"document is {doc.status}; it can be reprocessed if it is still "
+                                 f"{doc.status} after {get_settings().stale_minutes} minutes")
     pipeline.reprocess(session, doc_id)
     session.expire_all()
     return _get_doc(session, doc_id)

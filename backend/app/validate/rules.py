@@ -13,6 +13,8 @@ from ..extract.schema import FIELDS, InvoiceFields
 TOL = Decimal("0.02")
 REQUIRED = ("invoice_number", "invoice_date", "supplier_name", "total")
 RECOMMENDED = ("customer_name", "currency", "subtotal", "tax")
+# warnings that still need a human: the data may be incomplete even though nothing is provably wrong
+REVIEW_WARNINGS = {"LOW_CONFIDENCE", "SEGMENT_TRUNCATED", "LONG_SEGMENT"}
 
 
 class Issue(BaseModel):
@@ -82,7 +84,7 @@ def validate_invoice(inv: InvoiceFields, today: date | None = None) -> list[Issu
 
 
 def needs_review(issues: list[Issue], inv: InvoiceFields) -> bool:
-    if any(i.severity == "error" or i.code == "LOW_CONFIDENCE" for i in issues):
+    if any(i.severity == "error" or i.code in REVIEW_WARNINGS for i in issues):
         return True
     threshold = get_settings().review_confidence
     return any(getattr(inv, f) is not None and inv.field_confidence.get(f, 1.0) < threshold for f in FIELDS)

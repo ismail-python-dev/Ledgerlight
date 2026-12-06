@@ -38,7 +38,8 @@ class JobStage(str, enum.Enum):
     ingest = "ingest"
     page = "page"
     extract = "extract"
-    finalize = "finalize"
+    finalize = "finalize"  # link + validate (short, serialized)
+    index = "index"
 
 
 def _ts() -> Mapped[datetime]:
@@ -184,5 +185,6 @@ class Chunk(Base):
     document_id: Mapped[int] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), index=True)
     invoice_id: Mapped[int | None] = mapped_column(ForeignKey("invoices.id", ondelete="CASCADE"), index=True)
     page_no: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(8), default="page", server_default="page")  # page | summary
     content: Mapped[str] = mapped_column(Text)
     embedding = mapped_column(Vector(EMBED_DIM))

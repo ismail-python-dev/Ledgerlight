@@ -190,11 +190,21 @@ def index_document(session: Session, document_id: int) -> int:
         return next((i.id for i in invoices
                      if (i.page_start or 1) <= page_no <= (i.page_end or 2_147_483_647)), None)
 
-    items: list[tuple[int | None, int | None, str]] = [(i.id, i.page_start, invoice_summary(i)) for i in invoices]
+    items: list[tuple[int | None, int | None, str, str]] = [
+        (i.id, i.page_start, "summary", invoice_summary(i)) for i in invoices]
     for p in pages:
-        items += [(owner(p.page_no), p.page_no, w) for w in _windows(p.text or "")]
-    vectors = embed.embed_texts([c for _, _, c in items])
-    session.add_all(Chunk(document_id=document_id, invoice_id=inv_id, page_no=page_no, content=content,
-                          embedding=v) for (inv_id, page_no, content), v in zip(items, vectors))
+        items += [(owner(p.page_no), p.page_no, "page", w) for w in _windows(p.text or "")]
+    vectors = embed.embed_texts([c for *_, c in items])
+    session.add_all(Chunk(document_id=document_id, invoice_id=inv_id, page_no=page_no, kind=kind, content=content,
+                          embedding=v) for (inv_id, page_no, kind, content), v in zip(items, vectors))
     session.flush()
     return len(items)
+
+
+def index_invoice_summary(session: Session, inv: Invoice) -> None:
+    """After a manual correction only the invoice's summary changes: re-embed that one chunk."""
+    session.execute(delete(Chunk).where(Chunk.invoice_id == inv.id, Chunk.kind == "summary"))
+    [vec] = embed.embed_texts([invoice_summary(inv)])
+    session.add(Chunk(document_id=inv.document_id, invoice_id=inv.id, page_no=inv.page_start, kind="summary",
+                      content=invoice_summary(inv), embedding=vec))
+    session.flush()

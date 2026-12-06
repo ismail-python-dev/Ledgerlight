@@ -1,8 +1,13 @@
-"""Processing pipeline. Each function does one stage against the database and is called by a
-Celery task (app/tasks.py). Kept free of Celery so it can be tested and reasoned about directly.
+"""Processing pipeline. Each function is one short, restartable stage called by a Celery task
+(app/tasks.py); none of them knows about Celery.
 
-  upload -> create_document -> [ingest_page x N | ingest_nonpdf] -> finalize
-                                                           (segment, extract, validate, index)
+  upload -> create_document
+         -> ingest              (PDF: page count; images/spreadsheets: all pages)
+         -> ingest_page x N     (PDF only, in parallel)
+         -> plan_segments       (one segment per invoice / table)
+         -> extract_segment x M (one LLM call each, committed on its own: a retry redoes one invoice)
+         -> link                (validation + duplicate / cross-document checks, serialized by a lock)
+         -> index               (embeddings for semantic search)
 """
 from __future__ import annotations
 
@@ -12,13 +17,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import storage
 from .config import get_settings
-from .extract.llm import LLMClient, extract_invoice
+from .extract.llm import MAX_CHARS, LLMClient, extract_invoice
 from .extract.schema import FIELDS, InvoiceFields
 from .extract.segment import segment_pages
 from .extract.sheet_mapper import extract_table
@@ -27,14 +32,16 @@ from .ingest import pdf as pdf_ingest
 from .ingest.detect import detect_type
 from .ingest.sheet import parse_spreadsheet, table_to_text
 from .ingest.types import CONTENT_TYPES, CorruptFileError, FileType, PageText
-from .models import (DocStatus, Document, Invoice, JobStage, JobStatus, LineItem, Page, ProcessingJob,
+from .models import (Chunk, DocStatus, Document, Invoice, JobStage, JobStatus, LineItem, Page, ProcessingJob,
                      ValidationError)
 from .search.query import index_document
 from .validate.cross import check_cross_document, matching_invoices
-from .validate.rules import needs_review, validate_invoice
+from .validate.rules import Issue, needs_review, validate_invoice
 
 log = logging.getLogger(__name__)
-CROSS_CODES = ("DUPLICATE_INVOICE", "CROSS_DOC_MISMATCH")
+MAX_JOB_ATTEMPTS = 6      # above Celery's own retries: only reached when a worker keeps dying on this job
+LONG_SEGMENT_PAGES = 25   # one "invoice" this long usually means segmentation missed boundaries
+LINK_LOCK = 0x1A7E_0001   # pg advisory lock: cross-document linking runs one document at a time
 
 
 def make_llm_client() -> LLMClient:
@@ -86,6 +93,11 @@ def job(session: Session, document_id: int, stage: JobStage, page_no: int | None
     if row is None:
         row = ProcessingJob(document_id=document_id, stage=stage.value, page_no=page_no, attempts=0)
         session.add(row)
+    elif row.attempts >= MAX_JOB_ATTEMPTS:  # poison message: redelivered after crashes/timeouts
+        row.status, row.error = JobStatus.dead.value, "gave up: worker crashed or timed out repeatedly"
+        session.commit()
+        raise CorruptFileError(f"gave up after {row.attempts} attempts of {stage.value} "
+                               "(worker crashed or timed out repeatedly)")
     row.status, row.attempts, row.started_at, row.error = JobStatus.running.value, row.attempts + 1, _now(), None
     session.commit()
     job_id = row.id
@@ -127,26 +139,36 @@ def _original(storage_key: str) -> bytes:
     return storage.get_bytes(storage_key)
 
 
-def start(session: Session, document_id: int) -> int | None:
-    """Mark processing; for PDFs return the page count (validated against MAX_PAGES)."""
-    doc = session.get(Document, document_id)
-    doc.status, doc.error = DocStatus.processing.value, None
-    session.commit()
-    if doc.file_type != FileType.PDF.value:
-        return None
-    n = pdf_ingest.page_count(_original(doc.storage_key))
-    limit = get_settings().max_pages
-    if n > limit:
-        raise CorruptFileError(f"too many pages ({n} > {limit})")
-    doc.page_count = n
-    session.commit()
-    return n
-
-
 def _save_page(session: Session, document_id: int, page: PageText, image_key: str | None = None) -> None:
     session.execute(delete(Page).where(Page.document_id == document_id, Page.page_no == page.page_no))
     session.add(Page(document_id=document_id, page_no=page.page_no, text=page.text, method=page.method,
                      ocr_confidence=page.ocr_confidence, image_key=image_key))
+
+
+def ingest(session: Session, document_id: int) -> int | None:
+    """Mark processing. PDF: validate and return the page count (pages are ingested by page jobs).
+    Images and spreadsheets: ingest every page here and return None."""
+    with job(session, document_id, JobStage.ingest):
+        doc = session.get(Document, document_id)
+        doc.status, doc.error = DocStatus.processing.value, None
+        session.commit()
+        data, ftype = _original(doc.storage_key), FileType(doc.file_type)
+        if ftype == FileType.PDF:
+            n = pdf_ingest.page_count(data)
+            limit = get_settings().max_pages
+            if n > limit:
+                raise CorruptFileError(f"too many pages ({n} > {limit})")
+            doc.page_count = n
+            return n
+        if ftype.is_image:
+            pages = image_ingest.extract_image(data)
+        else:
+            pages = [PageText(n, table_to_text(t), "sheet")
+                     for n, t in enumerate(parse_spreadsheet(data, ftype), start=1)]
+        for p in pages:
+            _save_page(session, document_id, p)
+        doc.page_count = len(pages)
+        return None
 
 
 def ingest_page(session: Session, document_id: int, page_no: int) -> None:
@@ -164,18 +186,78 @@ def ingest_page(session: Session, document_id: int, page_no: int) -> None:
         _save_page(session, document_id, page, key)
 
 
-def ingest_nonpdf(session: Session, document_id: int) -> None:
-    with job(session, document_id, JobStage.ingest):
+# --------------------------------------------------------------------------- extraction
+def segment_key(seg: dict) -> int:
+    return seg["start"] if seg["kind"] == "pages" else seg["index"]
+
+
+def _placement(seg: dict) -> dict:
+    if seg["kind"] == "pages":
+        return {"page_start": seg["start"], "page_end": seg["end"]}
+    return {"page_start": seg["index"], "page_end": seg["index"]}
+
+
+def plan_segments(session: Session, document_id: int) -> list[dict]:
+    """Decide the extraction units: one per invoice in a PDF/image, one per spreadsheet table.
+    Starts a fresh run: invoices from any earlier run are removed."""
+    with job(session, document_id, JobStage.extract):
         doc = session.get(Document, document_id)
-        data, ftype = _original(doc.storage_key), FileType(doc.file_type)
-        if ftype.is_image:
-            pages = image_ingest.extract_image(data)
+        if doc.status == DocStatus.failed.value:
+            return []
+        session.execute(delete(Invoice).where(Invoice.document_id == document_id))
+        pages = session.scalars(select(Page).where(Page.document_id == document_id).order_by(Page.page_no)).all()
+        if FileType(doc.file_type).is_sheet:
+            return [{"kind": "table", "index": p.page_no} for p in pages]
+        nonempty = {p.page_no for p in pages if p.text.strip()}
+        return [{"kind": "pages", "start": a, "end": b}
+                for a, b in segment_pages([PageText(p.page_no, p.text, p.method) for p in pages])
+                if any(n in nonempty for n in range(a, b + 1))]
+
+
+def _store(session: Session, document_id: int, seg: dict, results: list[tuple[InvoiceFields, dict, dict]]) -> None:
+    """Replace this segment's invoices (idempotent across retries)."""
+    pl = _placement(seg)
+    session.execute(delete(Invoice).where(Invoice.document_id == document_id,
+                                          Invoice.page_start == pl["page_start"], Invoice.page_end == pl["page_end"]))
+    for fields, extra, meta in results:
+        raw = fields.model_dump(mode="json") if fields is not None else {}
+        raw["_meta"] = meta
+        inv = Invoice(document_id=document_id, **pl, **extra, raw_extraction=raw,
+                      field_confidence=fields.field_confidence if fields is not None else {},
+                      **({f: getattr(fields, f) for f in FIELDS} if fields is not None else {}))
+        if fields is not None:
+            inv.line_items = [LineItem(position=n, description=li.description, quantity=li.quantity,
+                                       unit_price=li.unit_price, amount=li.amount)
+                              for n, li in enumerate(fields.line_items)]
+        session.add(inv)
+
+
+def extract_segment(session: Session, document_id: int, seg: dict, client: LLMClient | None = None) -> None:
+    with job(session, document_id, JobStage.extract, segment_key(seg)):
+        doc = session.get(Document, document_id)
+        if doc.status == DocStatus.failed.value:
+            return
+        ftype = FileType(doc.file_type)
+        if seg["kind"] == "table":
+            table = parse_spreadsheet(_original(doc.storage_key), ftype)[seg["index"] - 1]
+            session.commit()  # no transaction stays open during a possible LLM call
+            results = [(f, {"sheet_name": table.sheet[:255]}, {}) for f in extract_table(table, client or make_llm_client())]
         else:
-            pages = [PageText(n, table_to_text(t), "sheet")
-                     for n, t in enumerate(parse_spreadsheet(data, ftype), start=1)]
-        for p in pages:
-            _save_page(session, document_id, p)
-        doc.page_count = len(pages)
+            pages = session.scalars(select(Page).where(Page.document_id == document_id, Page.page_no >= seg["start"],
+                                                       Page.page_no <= seg["end"]).order_by(Page.page_no)).all()
+            text_ = "\n\n".join(f"--- page {p.page_no} ---\n{p.text}" for p in pages)
+            meta = {"pages": seg["end"] - seg["start"] + 1, "truncated": len(text_) > MAX_CHARS}
+            session.commit()
+            results = [(extract_invoice(text_, client or make_llm_client()), {}, meta)]
+        _store(session, document_id, seg, results)
+
+
+def record_failed_segment(session: Session, document_id: int, seg: dict, err: Exception | str) -> None:
+    """Extraction of one invoice gave up: keep an empty placeholder flagged for manual entry,
+    so the rest of the document is still delivered."""
+    session.rollback()
+    _store(session, document_id, seg, [(None, {}, {"extraction_error": str(err)[:500]})])
+    session.commit()
 
 
 # --------------------------------------------------------------------------- validation
@@ -187,10 +269,31 @@ def to_fields(inv: Invoice) -> InvoiceFields:
         field_confidence=inv.field_confidence or {})
 
 
+def _meta_issues(inv: Invoice) -> list[Issue] | None:
+    """Issues about how the invoice was extracted. None means extraction failed outright."""
+    meta = (inv.raw_extraction or {}).get("_meta") or {}
+    if meta.get("extraction_error"):
+        return None
+    out = []
+    if meta.get("truncated"):
+        out.append(Issue(code="SEGMENT_TRUNCATED", field=None, severity="warning",
+                         message=f"text longer than {MAX_CHARS} characters; the middle was not read"))
+    if meta.get("pages", 0) > LONG_SEGMENT_PAGES:
+        out.append(Issue(code="LONG_SEGMENT", field=None, severity="warning",
+                         message=f"{meta['pages']} pages were read as one invoice; check for missed invoices"))
+    return out
+
+
 def revalidate(session: Session, inv: Invoice) -> None:
     """Re-run all rules for one invoice and replace its stored validation errors."""
     fields = to_fields(inv)
-    issues = validate_invoice(fields) + check_cross_document(session, inv)
+    meta_issues = _meta_issues(inv)
+    if meta_issues is None:
+        error = inv.raw_extraction["_meta"]["extraction_error"]
+        issues = [Issue(code="EXTRACTION_FAILED", field=None, severity="error",
+                        message=f"automatic extraction failed ({error}); enter the values manually")]
+    else:
+        issues = validate_invoice(fields) + meta_issues + check_cross_document(session, inv)
     session.execute(delete(ValidationError).where(ValidationError.invoice_id == inv.id))
     session.add_all(ValidationError(invoice_id=inv.id, code=i.code, field=i.field, severity=i.severity,
                                     message=i.message) for i in issues)
@@ -210,6 +313,7 @@ def refresh_document_status(session: Session, document_id: int) -> None:
 def validate_and_link(session: Session, invoices: list[Invoice]) -> None:
     """Validate new/changed invoices, then re-check the invoices they duplicate or contradict
     in other documents, so both sides of a cross-document mismatch are flagged."""
+    session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LINK_LOCK})
     touched_docs = set()
     for inv in invoices:
         revalidate(session, inv)
@@ -220,59 +324,40 @@ def validate_and_link(session: Session, invoices: list[Invoice]) -> None:
         refresh_document_status(session, doc_id)
 
 
-# --------------------------------------------------------------------------- finalize
-def _extract(session: Session, doc: Document, client: LLMClient) -> list[tuple[InvoiceFields, dict]]:
-    """Returns (fields, placement) per invoice; placement has page_start/page_end/sheet_name."""
-    ftype = FileType(doc.file_type)
-    if ftype.is_sheet:
-        out = []
-        for n, table in enumerate(parse_spreadsheet(_original(doc.storage_key), ftype), start=1):
-            for fields in extract_table(table, client):
-                out.append((fields, {"page_start": n, "page_end": n, "sheet_name": table.sheet}))
-        return out
-    pages = session.scalars(select(Page).where(Page.document_id == doc.id).order_by(Page.page_no)).all()
-    by_no = {p.page_no: p for p in pages}
-    out = []
-    for start_no, end_no in segment_pages([PageText(p.page_no, p.text, p.method) for p in pages]):
-        text = "\n\n".join(f"--- page {n} ---\n{by_no[n].text}" for n in range(start_no, end_no + 1) if n in by_no)
-        if not text.strip():
-            continue
-        out.append((extract_invoice(text, client), {"page_start": start_no, "page_end": end_no}))
-    return out
-
-
-def finalize(session: Session, document_id: int, client: LLMClient | None = None) -> None:
+def link(session: Session, document_id: int) -> bool:
+    """Validate all invoices of the document and link them to other documents. Short transaction,
+    serialized by an advisory lock so two documents finishing together still see each other.
+    Returns False when the document already failed."""
     with job(session, document_id, JobStage.finalize):
         doc = session.get(Document, document_id)
         if doc.status == DocStatus.failed.value:
-            return
-        extracted = _extract(session, doc, client or make_llm_client())
-        session.execute(delete(Invoice).where(Invoice.document_id == document_id))
-        new = []
-        for fields, placement in extracted:
-            inv = Invoice(document_id=document_id, **placement, **{f: getattr(fields, f) for f in FIELDS},
-                          raw_extraction=fields.model_dump(mode="json"), field_confidence=fields.field_confidence)
-            inv.line_items = [LineItem(position=n, description=li.description, quantity=li.quantity,
-                                       unit_price=li.unit_price, amount=li.amount)
-                              for n, li in enumerate(fields.line_items)]
-            session.add(inv)
-            new.append(inv)
-        session.flush()
-        validate_and_link(session, new)
-        index_document(session, document_id)
-        doc.error = None if new else "no invoice found"
+            return False
+        invoices = session.scalars(select(Invoice).where(Invoice.document_id == document_id)
+                                   .order_by(Invoice.page_start)).all()
+        validate_and_link(session, list(invoices))
+        doc.error = None if invoices else "no invoice found"
         doc.status = DocStatus.completed.value  # refresh_document_status decides the final value
         refresh_document_status(session, document_id)
+        return True
+
+
+def index(session: Session, document_id: int) -> None:
+    with job(session, document_id, JobStage.index):
+        index_document(session, document_id)
 
 
 # --------------------------------------------------------------------------- reprocess
 def reprocess(session: Session, document_id: int) -> None:
-    """Run the whole pipeline again (e.g. after a failure or a fixed LLM outage).
-    Job history is kept; pages and invoices are rebuilt."""
+    """Run the whole pipeline again (e.g. after a failure or an LLM outage).
+    Job history is kept; pages, invoices and search chunks are rebuilt."""
     from .tasks import process_document
     doc = session.get(Document, document_id)
-    session.execute(delete(Page).where(Page.document_id == document_id))
-    session.execute(delete(Invoice).where(Invoice.document_id == document_id))
+    partners = [o for inv in doc.invoices for o in matching_invoices(session, inv)]
+    for table in (Chunk, Page, Invoice):
+        session.execute(delete(table).where(table.document_id == document_id))
+    session.flush()
+    if partners:  # their duplicate / mismatch flags pointed at invoices that no longer exist
+        validate_and_link(session, partners)
     doc.status, doc.error = DocStatus.queued.value, None
     session.commit()
     process_document.delay(document_id)

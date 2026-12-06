@@ -158,7 +158,7 @@ def test_get_page_and_file(client):
 def test_reprocess_endpoint(client, llm):
     llm.fail = True
     doc = post(client, ("a.pdf", make_text_pdf([INVOICE_TEXT]))).json()[0]
-    assert doc["status"] == "failed"
+    assert doc["status"] == "needs_review"  # placeholder invoice flagged EXTRACTION_FAILED
     failed = client.get("/api/jobs", headers=H, params={"status": "dead"}).json()
     assert failed and failed[0]["document_id"] == doc["id"] and failed[0]["filename"] == "a.pdf"
     llm.fail = False

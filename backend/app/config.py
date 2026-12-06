@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = 200
     max_pages: int = 2000
+    max_request_mb: int = 500      # whole multipart upload request
+    stale_minutes: int = 30        # queued/processing longer than this may be reprocessed
     embed_model: str = "BAAI/bge-small-en-v1.5"
     ocr_text_min_chars: int = 50
     review_confidence: float = 0.6

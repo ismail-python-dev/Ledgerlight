@@ -70,10 +70,16 @@ def test_corrupt_on_upload_is_recorded_as_failed(clean_db, llm):
 
 
 def test_llm_failure_marks_dead(clean_db, llm):
+    """An LLM outage that outlasts all retries leaves a placeholder invoice for manual entry
+    (the document is still delivered, flagged for review) and the extract job is `dead`."""
     llm.fail = True
     doc = upload(clean_db, "inv.pdf", make_text_pdf([INVOICE_TEXT]))
-    assert doc.status == "failed" and "timed out" in doc.error
-    assert [j.status for j in doc.jobs if j.stage == "finalize"] == ["dead"]
+    assert doc.status == "needs_review"
+    [inv] = invoices(clean_db, doc)
+    assert inv.invoice_number is None and inv.needs_review
+    [issue] = inv.validation_errors
+    assert issue.code == "EXTRACTION_FAILED" and "timed out" in issue.message
+    assert "dead" in [j.status for j in doc.jobs if j.stage == "extract"]
 
 
 def test_reprocess_after_failure(clean_db, llm):

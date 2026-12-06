@@ -4,12 +4,15 @@ from __future__ import annotations
 import io
 
 import pytesseract
-from PIL import Image, ImageFilter, ImageOps, ImageSequence
+from PIL import Image, ImageFilter, ImageOps
+
+from ..config import get_settings
 
 from .text import clean_text
 from .types import CorruptFileError, PageText
 
 MIN_WIDTH = 1600
+OCR_TIMEOUT_S = 180
 
 
 def preprocess(img: Image.Image) -> Image.Image:
@@ -28,7 +31,11 @@ def preprocess(img: Image.Image) -> Image.Image:
 
 def ocr_image(img: Image.Image) -> tuple[str, float]:
     """Return (text, mean word confidence 0..1)."""
-    data = pytesseract.image_to_data(preprocess(img), config="--psm 6", output_type=pytesseract.Output.DICT)
+    try:
+        data = pytesseract.image_to_data(preprocess(img), config="--psm 6", output_type=pytesseract.Output.DICT,
+                                         timeout=OCR_TIMEOUT_S)
+    except RuntimeError as e:  # pytesseract raises RuntimeError on timeout
+        raise CorruptFileError(f"OCR timed out after {OCR_TIMEOUT_S}s") from e
     lines: dict[tuple[int, int, int], list[str]] = {}
     confs = []
     for i, word in enumerate(data["text"]):
@@ -43,16 +50,23 @@ def ocr_image(img: Image.Image) -> tuple[str, float]:
 
 
 def extract_image(data: bytes) -> list[PageText]:
+    """OCR every frame (multi-page TIFF), one frame in memory at a time."""
+    unreadable = (OSError, ValueError, EOFError, Image.DecompressionBombError, SyntaxError)
     try:
         img = Image.open(io.BytesIO(data))
-        frames = []
-        for frame in ImageSequence.Iterator(img):
-            frame.load()
-            frames.append(frame.copy())
-    except (OSError, ValueError, Image.DecompressionBombError, SyntaxError) as e:
+        n_frames = getattr(img, "n_frames", 1)
+    except unreadable as e:
         raise CorruptFileError("unreadable image") from e
+    limit = get_settings().max_pages
+    if n_frames > limit:
+        raise CorruptFileError(f"too many pages ({n_frames} > {limit})")
     pages = []
-    for n, frame in enumerate(frames, start=1):
-        text, conf = ocr_image(frame)
-        pages.append(PageText(page_no=n, text=text, method="ocr", ocr_confidence=round(conf, 3)))
+    for n in range(n_frames):
+        try:
+            img.seek(n)
+            img.load()
+        except unreadable as e:
+            raise CorruptFileError("unreadable image") from e
+        text, conf = ocr_image(img)
+        pages.append(PageText(page_no=n + 1, text=text, method="ocr", ocr_confidence=round(conf, 3)))
     return pages

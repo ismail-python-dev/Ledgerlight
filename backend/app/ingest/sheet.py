@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date, datetime
+from decimal import Decimal
 
 import openpyxl
 import xlrd
@@ -24,7 +25,11 @@ def _cell(v) -> str:
     if isinstance(v, bool):
         return str(v)
     if isinstance(v, float):
-        return str(int(v)) if v.is_integer() else repr(v)
+        if v.is_integer():
+            return str(int(v))
+        text = format(Decimal(repr(v)), "f")  # no exponent: 1e16 -> "10000000000000000"
+        # "1.125" would later read as thousands; a 4th decimal keeps a typed number unambiguous
+        return text + "0" if len(text.rsplit(".", 1)[-1]) == 3 else text
     return clean_text(str(v))
 
 

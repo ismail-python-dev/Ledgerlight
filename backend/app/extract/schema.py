@@ -17,6 +17,10 @@ AMOUNT_FIELDS = ("subtotal", "tax", "total")
 TEXT_FIELDS = ("invoice_number", "supplier_name", "customer_name")
 NULL_TOKENS = {"", "n/a", "na", "null", "none", "-", "--", "unknown", "not available", "not found"}
 CENT = Decimal("0.01")
+# Column limits (models.py): Numeric(18,2) money, Numeric(18,4) qty/price, String(128)/String(512) text.
+MAX_MONEY = Decimal("1e16")
+MAX_QTY = Decimal("1e14")
+TEXT_LIMITS = {"invoice_number": 128, "supplier_name": 512, "customer_name": 512}
 
 CURRENCY_SYMBOLS = {"$": "USD", "US$": "USD", "USD$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₹": "INR",
                     "Rs": "INR", "Rs.": "INR", "A$": "AUD", "C$": "CAD", "Fr.": "CHF", "kr": "SEK", "zł": "PLN"}
@@ -37,6 +41,11 @@ def _to_decimal(value) -> Decimal | None:
     if isinstance(value, (int, float, Decimal)):
         return Decimal(str(value))
     s = str(value).strip()
+    if re.fullmatch(r"[+-]?\d+(\.\d+)?[eE][+-]?\d+", s):  # scientific notation, e.g. "1e20"
+        try:
+            return Decimal(s)
+        except InvalidOperation:
+            return None
     negative = (s.startswith("(") and s.endswith(")")) or s.endswith("-") or s.startswith("-")
     s = re.sub(r"[^\d.,]", "", s)
     if not re.search(r"\d", s):
@@ -47,7 +56,7 @@ def _to_decimal(value) -> Decimal | None:
     elif s.count(",") + s.count(".") == 1:
         sep = "," if "," in s else "."
         integer, frac = s.split(sep)
-        if len(frac) == 3 and integer:          # "1.234" / "1,234" -> thousands
+        if len(frac) == 3 and integer and integer.strip("0"):  # "1.234" -> thousands; "0.125" stays decimal
             integer, frac = integer + frac, ""
     else:                                        # "1.234.567" or "1,234,567" or no separator
         integer, frac = s.replace(",", "").replace(".", ""), ""
@@ -109,11 +118,16 @@ def normalize_currency(value) -> str | None:
     return None
 
 
-def _clean_str(v) -> str | None:
+def _clean_str(v, limit: int | None = None) -> str | None:
     if is_null(v):
         return None
-    s = " ".join(str(v).split())
+    s = " ".join(str(v).split())[:limit]
     return s or None
+
+
+def _bounded(d: Decimal | None, limit: Decimal) -> Decimal | None:
+    """Values that cannot be real (OCR-merged digits) or would overflow the column become null."""
+    return None if d is None or abs(d) >= limit else d
 
 
 class LineItem(BaseModel):
@@ -122,19 +136,19 @@ class LineItem(BaseModel):
     unit_price: Decimal | None = None
     amount: Decimal | None = None
 
-    _desc = field_validator("description", mode="before")(lambda v: _clean_str(v))
-    _qty = field_validator("quantity", mode="before")(lambda v: parse_quantity(v))
+    _desc = field_validator("description", mode="before")(lambda v: _clean_str(v, 4000))
+    _qty = field_validator("quantity", mode="before")(lambda v: _bounded(parse_quantity(v), MAX_QTY))
 
     @field_validator("unit_price", mode="before")
     @classmethod
     def _unit(cls, v):
-        d = _to_decimal(v)
+        d = _bounded(_to_decimal(v), MAX_QTY)
         return None if d is None else d.quantize(Decimal("0.0001"), ROUND_HALF_UP)
 
     @field_validator("amount", mode="before")
     @classmethod
     def _amount(cls, v):
-        return parse_amount(v)
+        return _bounded(parse_amount(v), MAX_MONEY)
 
 
 class InvoiceFields(BaseModel):
@@ -151,8 +165,8 @@ class InvoiceFields(BaseModel):
 
     @field_validator(*TEXT_FIELDS, mode="before")
     @classmethod
-    def _text(cls, v):
-        return _clean_str(v)
+    def _text(cls, v, info):
+        return _clean_str(v, TEXT_LIMITS[info.field_name])
 
     @field_validator("invoice_date", mode="before")
     @classmethod
@@ -162,7 +176,7 @@ class InvoiceFields(BaseModel):
     @field_validator(*AMOUNT_FIELDS, mode="before")
     @classmethod
     def _money(cls, v):
-        return parse_amount(v)
+        return _bounded(parse_amount(v), MAX_MONEY)
 
     @field_validator("currency", mode="before")
     @classmethod

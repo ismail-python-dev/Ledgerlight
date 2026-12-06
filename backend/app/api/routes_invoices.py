@@ -8,7 +8,7 @@ from .. import pipeline
 from ..db import get_session
 from ..extract.schema import FIELDS, InvoiceFields, is_null
 from ..models import Correction, Invoice, LineItem
-from ..search.query import index_document
+from ..search.query import index_invoice_summary
 from ..validate.cross import matching_invoices
 from .deps import require_api_key
 from .schemas import InvoiceOut, InvoicePatch
@@ -77,7 +77,7 @@ def correct_invoice(inv_id: int, patch: InvoicePatch, session: Session = Depends
     session.flush()
     pipeline.validate_and_link(session, [inv] + before)
     pipeline.refresh_document_status(session, inv.document_id)
-    index_document(session, inv.document_id)
+    index_invoice_summary(session, inv)
     session.commit()
     session.refresh(inv)
     return _out(inv)
