@@ -91,9 +91,7 @@ def sample_ids(data: str | Path, samples: str | Path | None) -> list[tuple[str, 
 
     # 4. PDF <-> Excel cross-checks: one pair per planted difference (b = export, a = its PDF)
     for cat in CROSS:
-        b = sorted(by_cat[cat])[0]
-        add(labels[b]["pair_with"], "cross")
-        add(b, "cross")
+        add(sorted(by_cat[cat])[0], "cross")  # add() puts the PDF (its partner) first
 
     # 5. synthetic invoices with planted problems (validation end to end), one per kind
     for cat in SYNTH_ISSUES:
