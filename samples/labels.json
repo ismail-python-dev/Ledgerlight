@@ -11163,5 +11163,128 @@
     "expected_issues": [],
     "pair_with": null,
     "notes": ""
+  },
+  {
+    "id": "cross_pdf_excel_0001_b",
+    "file": "cross_pdf_excel_0001_b.xlsx",
+    "format": "xlsx",
+    "category": "cross_pdf_excel_total",
+    "source": "synthetic",
+    "split": "eval",
+    "expect_status": "ok",
+    "expect_error": null,
+    "invoices": [
+      {
+        "fields": {
+          "invoice_number": "RE-2024-30256",
+          "invoice_date": "2026-07-12",
+          "supplier_name": "Schmitt, Reeves and Mejia",
+          "customer_name": "Clark-Smith",
+          "subtotal": "42439.20",
+          "tax": "3395.14",
+          "total": "46084.34",
+          "currency": "USD"
+        },
+        "line_items": [
+          {
+            "description": "Desk lamp",
+            "quantity": "1.00",
+            "unit_price": "1775.42",
+            "amount": "1775.42"
+          },
+          {
+            "description": "Installation service",
+            "quantity": "1.00",
+            "unit_price": "1549.44",
+            "amount": "1549.44"
+          },
+          {
+            "description": "Laptop stand",
+            "quantity": "1.00",
+            "unit_price": "79.61",
+            "amount": "79.61"
+          },
+          {
+            "description": "Whiteboard",
+            "quantity": "3.00",
+            "unit_price": "611.40",
+            "amount": "1834.20"
+          },
+          {
+            "description": "Monitor 27in",
+            "quantity": "1.00",
+            "unit_price": "1472.77",
+            "amount": "1472.77"
+          },
+          {
+            "description": "Network switch",
+            "quantity": "12.00",
+            "unit_price": "579.37",
+            "amount": "6952.44"
+          },
+          {
+            "description": "Office chair",
+            "quantity": "5.00",
+            "unit_price": "2123.37",
+            "amount": "10616.85"
+          },
+          {
+            "description": "Installation service",
+            "quantity": "2.00",
+            "unit_price": "1831.63",
+            "amount": "3663.26"
+          },
+          {
+            "description": "Printer paper A4",
+            "quantity": "10.00",
+            "unit_price": "729.92",
+            "amount": "7299.20"
+          },
+          {
+            "description": "Cloud hosting (monthly)",
+            "quantity": "3.00",
+            "unit_price": "2002.95",
+            "amount": "6008.85"
+          },
+          {
+            "description": "Shipping",
+            "quantity": "1.00",
+            "unit_price": "244.62",
+            "amount": "244.62"
+          },
+          {
+            "description": "Support contract",
+            "quantity": "1.00",
+            "unit_price": "942.54",
+            "amount": "942.54"
+          }
+        ],
+        "accept": null,
+        "page_start": null,
+        "page_end": null,
+        "sheet": "Batch 1",
+        "rows": [
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "source_id": null
+      }
+    ],
+    "expected_issues": [
+      "CROSS_DOC_MISMATCH",
+      "TOTAL_MISMATCH"
+    ],
+    "pair_with": "synth_pdf_0001",
+    "notes": "ERP export of synth_pdf_0001.pdf with the total changed by +250"
   }
 ]
