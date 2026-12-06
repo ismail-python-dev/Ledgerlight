@@ -7,6 +7,7 @@ x-backend: &backend
     DATABASE_URL: postgresql+psycopg://invoices:invoices@postgres:5432/invoices
     REDIS_URL: redis://redis:6379/0
     S3_ENDPOINT: http://s3:8333
+    OMP_THREAD_LIMIT: "1"   # one Tesseract thread per OCR job; parallelism comes from Celery workers
   volumes:
     - ./backend:/app
     - ./samples:/samples:ro

@@ -185,3 +185,13 @@ def test_request_id_header(client):
 def test_rate_limit_uploads(client):
     codes = [post(client, ("n.docx", b"PKx")).status_code for _ in range(21)]
     assert codes[:20] == [415] * 20 and codes[20] == 429
+
+
+def test_status_after_reprocess_counts_only_the_new_run(client, monkeypatch):
+    from app import tasks
+    doc = post(client, ("two.pdf", make_text_pdf([INVOICE_TEXT, "page two"]))).json()[0]
+    assert client.get(f"/api/documents/{doc['id']}/status", headers=H).json()["pages_done"] == 2
+    monkeypatch.setattr(tasks.process_document, "delay", lambda *a, **k: None)  # stays queued
+    client.post(f"/api/documents/{doc['id']}/reprocess", headers=H)
+    s = client.get(f"/api/documents/{doc['id']}/status", headers=H).json()
+    assert s["status"] == "queued" and s["pages_done"] == 0

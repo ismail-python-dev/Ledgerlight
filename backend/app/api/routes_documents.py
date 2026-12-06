@@ -104,15 +104,22 @@ def get_document(doc_id: int, session: Session = Depends(get_session)):
 
 @router.get("/{doc_id}/status", response_model=StatusOut)
 def get_status(doc_id: int, session: Session = Depends(get_session)):
+    """Progress of the current run only: job rows of earlier runs (before a reprocess) are ignored."""
     doc = _get_doc(session, doc_id)
     finished = (JobStatus.succeeded.value, JobStatus.failed.value, JobStatus.dead.value)
+    if doc.status == DocStatus.queued.value:
+        return StatusOut(status=doc.status, pages_total=doc.page_count, pages_done=0, error=doc.error)
+    run_start = session.scalar(select(func.max(ProcessingJob.id)).where(
+        ProcessingJob.document_id == doc_id, ProcessingJob.stage == JobStage.ingest.value)) or 0
+    current = (ProcessingJob.document_id == doc_id, ProcessingJob.id >= run_start)
     if doc.file_type == FileType.PDF.value:
         done = session.scalar(select(func.count(func.distinct(ProcessingJob.page_no))).where(
-            ProcessingJob.document_id == doc_id, ProcessingJob.stage == JobStage.page.value,
-            ProcessingJob.status.in_(finished)))
+            *current, ProcessingJob.stage == JobStage.page.value, ProcessingJob.status.in_(finished)))
     else:
-        done = doc.page_count or 0 if any(j.stage == JobStage.ingest.value and j.status == JobStatus.succeeded.value
-                                          for j in doc.jobs) else 0
+        ingested = session.scalar(select(func.count(ProcessingJob.id)).where(
+            *current, ProcessingJob.stage == JobStage.ingest.value,
+            ProcessingJob.status == JobStatus.succeeded.value))
+        done = (doc.page_count or 0) if ingested else 0
     return StatusOut(status=doc.status, pages_total=doc.page_count, pages_done=done, error=doc.error)
 
 
