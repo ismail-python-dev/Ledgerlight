@@ -1,0 +1,104 @@
+/* Ledgerlight — Aurora glass design tokens */
+:root {
+  --base: #f4f6fb;
+  --ink: #16203a;
+  --muted: #56607e;
+  --faint: #8a92ad;
+
+  --aurora-blue: #a9c6ff;
+  --aurora-lilac: #dcc7ff;
+  --aurora-mint: #bff0dc;
+  --aurora-blush: #ffd6e6;
+
+  --ok: #2c7a5b;      --ok-bg: rgba(191, 240, 220, 0.75);
+  --review: #8a5512;  --review-bg: #ffe2ba;
+  --error: #a3263a;   --error-bg: #ffd9de;
+  --working: #3a3fb0; --working-bg: rgba(220, 210, 255, 0.75);
+
+  --accent: #5b5fd6;
+  --focus: 0 0 0 3px rgba(160, 140, 255, 0.55);
+
+  --glass-fill: linear-gradient(155deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.38));
+  --glass-border: rgba(255, 255, 255, 0.85);
+  --glass-blur: blur(22px) saturate(1.5);
+  --glass-shadow: 0 24px 50px -32px rgba(50, 70, 170, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --r-pill: 999px;
+  --r-card: 22px;
+  --r-field: 14px;
+
+  --fs-display: 54px;
+  --fs-h1: 34px;
+  --fs-h2: 22px;
+  --fs-lead: 17px;
+  --fs-body: 15px;
+  --fs-small: 13.5px;
+  --fs-micro: 12.5px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --nav-h: 76px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { color-scheme: light; -webkit-text-size-adjust: 100%; }
+
+body {
+  min-height: 100dvh;
+  background: var(--base);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: none; }
+img { display: block; max-width: 100%; }
+
+:focus { outline: none; }
+:focus-visible { box-shadow: var(--focus); border-radius: 10px; }
+
+::selection { background: rgba(169, 198, 255, 0.6); }
+
+.visually-hidden {
+  position: absolute !important; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0; padding: 0; margin: -1px;
+}
+
+mark { background: rgba(220, 199, 255, 0.75); color: var(--ink); border-radius: 4px; padding: 0 2px; }
+
+main.page {
+  position: relative;
+  z-index: 2;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: calc(var(--nav-h) + 36px) 28px 96px;
+}
+
+h1.title {
+  font-weight: 200;
+  font-size: var(--fs-h1);
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+p.lead { color: var(--muted); font-size: var(--fs-lead); font-weight: 300; margin-top: 8px; max-width: 62ch; }
+
+@media (max-width: 720px) {
+  :root { --fs-display: 38px; --fs-h1: 28px; --nav-h: 64px; }
+  main.page { padding: 28px 16px 120px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,40 @@
+/* One glass recipe, radius by role: pill 999, card 22 */
+.panel {
+  position: relative;
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  box-shadow: var(--glass-shadow);
+  border-radius: var(--r-card);
+}
+
+.pill {
+  composes: panel;
+  border-radius: var(--r-pill);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 18px -10px rgba(50, 70, 170, 0.55), inset 0 1px 0 #fff;
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease), background 0.2s;
+}
+.button:hover { background: #fff; box-shadow: 0 10px 24px -12px rgba(50, 70, 170, 0.6), inset 0 1px 0 #fff; }
+.button:active { transform: scale(0.97); }
+.button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.primary {
+  composes: button;
+  background: linear-gradient(135deg, #2b3566, #16203a);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.primary:hover { background: linear-gradient(135deg, #343f78, #1b2648); }

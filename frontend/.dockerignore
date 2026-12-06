@@ -1,0 +1,7 @@
+node_modules
+.next
+e2e/results
+playwright-report
+test-results
+tests
+*.md

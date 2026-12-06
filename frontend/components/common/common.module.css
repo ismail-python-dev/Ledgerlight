@@ -1,0 +1,23 @@
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.ok { background: #38b98a; box-shadow: 0 0 0 4px rgba(56, 185, 138, 0.18); }
+.review { background: #e0a23b; box-shadow: 0 0 0 4px rgba(224, 162, 59, 0.2); }
+.error { background: #d9485f; box-shadow: 0 0 0 4px rgba(217, 72, 95, 0.18); }
+.working { background: #7a8cff; box-shadow: 0 0 0 4px rgba(122, 140, 255, 0.2); }
+.idle { background: #b5bbd0; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(122, 140, 255, 0.08); } }
+
+.empty { padding: 40px 36px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.empty h2 { font-weight: 300; font-size: var(--fs-h2); letter-spacing: -0.02em; }
+.empty p { color: var(--muted); max-width: 52ch; }
+
+div.error { padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; color: var(--error); }
+
+.skeletons { display: flex; flex-direction: column; gap: 12px; }
+.skeleton {
+  border-radius: var(--r-card);
+  background: linear-gradient(100deg, rgba(255,255,255,.35) 30%, rgba(255,255,255,.75) 50%, rgba(255,255,255,.35) 70%);
+  background-size: 300% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
