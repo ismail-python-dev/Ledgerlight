@@ -54,6 +54,7 @@ class DocumentOut(Orm):
     page_count: int | None
     status: str
     error: str | None
+    error_code: str | None = None
     created_at: datetime
     updated_at: datetime
     invoice_count: int = 0
@@ -71,9 +72,15 @@ class DocumentList(BaseModel):
 
 class StatusOut(BaseModel):
     status: str
+    stage: str  # queued | reading | extracting | checking | indexing | done | failed
     pages_total: int | None
     pages_done: int
+    ocr_pages: int = 0
+    sheet_count: int | None = None
+    invoices_total: int = 0
+    invoices_done: int = 0
     error: str | None
+    error_code: str | None = None
 
 
 class PageOut(Orm):

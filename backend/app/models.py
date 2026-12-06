@@ -57,6 +57,7 @@ class Document(Base):
     page_count: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(16), default=DocStatus.queued.value, index=True)
     error: Mapped[str | None] = mapped_column(Text)
+    error_code: Mapped[str | None] = mapped_column(String(32))  # stable machine code for the UI
     created_at: Mapped[datetime] = _ts()
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(),
                                                  onupdate=func.now())
@@ -143,6 +144,7 @@ class ValidationError(Base):
     field: Mapped[str | None] = mapped_column(String(48))
     severity: Mapped[str] = mapped_column(String(8))  # error | warning
     message: Mapped[str] = mapped_column(Text)
+    related_invoice_id: Mapped[int | None] = mapped_column(BigInteger)  # duplicate / mismatch counterpart
     created_at: Mapped[datetime] = _ts()
 
     invoice: Mapped[Invoice] = relationship(back_populates="validation_errors")

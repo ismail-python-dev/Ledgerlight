@@ -102,25 +102,46 @@ def get_document(doc_id: int, session: Session = Depends(get_session)):
     return out.model_copy(update={"invoice_count": len(doc.invoices)})
 
 
+STAGE_WORDS = {JobStage.ingest.value: "reading", JobStage.page.value: "reading",
+               JobStage.extract.value: "extracting", JobStage.finalize.value: "checking",
+               JobStage.index.value: "indexing"}
+
+
 @router.get("/{doc_id}/status", response_model=StatusOut)
 def get_status(doc_id: int, session: Session = Depends(get_session)):
     """Progress of the current run only: job rows of earlier runs (before a reprocess) are ignored."""
     doc = _get_doc(session, doc_id)
     finished = (JobStatus.succeeded.value, JobStatus.failed.value, JobStatus.dead.value)
+    ftype = FileType(doc.file_type) if doc.file_type in FileType._value2member_map_ else None
+    sheet_count = doc.page_count if ftype is not None and ftype.is_sheet else None
+    base = dict(status=doc.status, pages_total=doc.page_count, error=doc.error, error_code=doc.error_code,
+                sheet_count=sheet_count)
     if doc.status == DocStatus.queued.value:
-        return StatusOut(status=doc.status, pages_total=doc.page_count, pages_done=0, error=doc.error)
+        return StatusOut(**base, stage="queued", pages_done=0)
+
     run_start = session.scalar(select(func.max(ProcessingJob.id)).where(
         ProcessingJob.document_id == doc_id, ProcessingJob.stage == JobStage.ingest.value)) or 0
-    current = (ProcessingJob.document_id == doc_id, ProcessingJob.id >= run_start)
-    if doc.file_type == FileType.PDF.value:
-        done = session.scalar(select(func.count(func.distinct(ProcessingJob.page_no))).where(
-            *current, ProcessingJob.stage == JobStage.page.value, ProcessingJob.status.in_(finished)))
+    jobs = session.scalars(select(ProcessingJob).where(ProcessingJob.document_id == doc_id,
+                                                       ProcessingJob.id >= run_start)
+                           .order_by(ProcessingJob.id)).all()
+    if ftype == FileType.PDF:
+        done = len({j.page_no for j in jobs if j.stage == JobStage.page.value and j.status in finished})
     else:
-        ingested = session.scalar(select(func.count(ProcessingJob.id)).where(
-            *current, ProcessingJob.stage == JobStage.ingest.value,
-            ProcessingJob.status == JobStatus.succeeded.value))
+        ingested = any(j.stage == JobStage.ingest.value and j.status == JobStatus.succeeded.value for j in jobs)
         done = (doc.page_count or 0) if ingested else 0
-    return StatusOut(status=doc.status, pages_total=doc.page_count, pages_done=done, error=doc.error)
+    segments = [j for j in jobs if j.stage == JobStage.extract.value and j.page_no is not None]
+    ocr_pages = session.scalar(select(func.count(Page.id)).where(Page.document_id == doc_id, Page.method == "ocr"))
+
+    if doc.status == DocStatus.failed.value:
+        stage = "failed"
+    elif any(j.stage == JobStage.index.value and j.status in finished for j in jobs):
+        stage = "done"
+    elif doc.status in (DocStatus.completed.value, DocStatus.needs_review.value):
+        stage = "indexing"
+    else:
+        stage = STAGE_WORDS.get(jobs[-1].stage, "reading") if jobs else "reading"
+    return StatusOut(**base, stage=stage, pages_done=done, ocr_pages=ocr_pages or 0,
+                     invoices_total=len(segments), invoices_done=sum(1 for j in segments if j.status in finished))
 
 
 @router.get("/{doc_id}/file")

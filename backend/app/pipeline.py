@@ -63,16 +63,16 @@ def create_document(session: Session, filename: str, data: bytes) -> tuple[Docum
     existing = session.scalar(select(Document).where(Document.sha256 == sha))
     if existing:
         return existing, False
-    error, ftype = None, None
+    error, code, ftype = None, None, None
     try:
         ftype = detect_type(data, filename)
     except CorruptFileError as e:
-        error = str(e)
+        error, code = str(e), error_code_for(e)
     key = storage.original_key(sha)
     storage.put_bytes(key, data, CONTENT_TYPES.get(ftype, "application/octet-stream"))
     doc = Document(filename=filename[:512], file_type=ftype.value if ftype else filename.rsplit(".", 1)[-1][:8].lower(),
                    sha256=sha, size_bytes=len(data), storage_key=key,
-                   status=DocStatus.failed.value if error else DocStatus.queued.value, error=error)
+                   status=DocStatus.failed.value if error else DocStatus.queued.value, error=error, error_code=code)
     session.add(doc)
     try:
         session.commit()
@@ -124,10 +124,26 @@ def mark_job_dead(session: Session, document_id: int, stage: JobStage, page_no: 
         session.commit()
 
 
+ERROR_CODES = (  # message fragment -> stable code shown by the UI as a plain sentence
+    ("encrypted pdf", "encrypted"), ("empty file", "empty"), ("content does not match extension", "type_mismatch"),
+    ("too many pages", "too_many_pages"), ("unreadable image", "unreadable_image"),
+    ("unreadable spreadsheet", "unreadable_spreadsheet"), ("could not queue", "queue_unavailable"),
+    ("gave up", "gave_up"), ("failed after retries", "gave_up"), ("internal error", "internal"),
+)
+
+
+def error_code_for(err: Exception | str) -> str:
+    text_ = str(err).lower()
+    for fragment, code in ERROR_CODES:
+        if fragment in text_:
+            return code
+    return "corrupt" if isinstance(err, CorruptFileError) else "internal"
+
+
 def fail_document(session: Session, document_id: int, err: Exception | str) -> None:
     session.rollback()
     doc = session.get(Document, document_id)
-    doc.status, doc.error = DocStatus.failed.value, str(err)[:500]
+    doc.status, doc.error, doc.error_code = DocStatus.failed.value, str(err)[:500], error_code_for(err)
     session.commit()
     log.warning("document %s failed: %s", document_id, doc.error)
 
@@ -150,7 +166,7 @@ def ingest(session: Session, document_id: int) -> int | None:
     Images and spreadsheets: ingest every page here and return None."""
     with job(session, document_id, JobStage.ingest):
         doc = session.get(Document, document_id)
-        doc.status, doc.error = DocStatus.processing.value, None
+        doc.status, doc.error, doc.error_code = DocStatus.processing.value, None, None
         session.commit()
         data, ftype = _original(doc.storage_key), FileType(doc.file_type)
         if ftype == FileType.PDF:
@@ -358,6 +374,6 @@ def reprocess(session: Session, document_id: int) -> None:
     session.flush()
     if partners:  # their duplicate / mismatch flags pointed at invoices that no longer exist
         validate_and_link(session, partners)
-    doc.status, doc.error = DocStatus.queued.value, None
+    doc.status, doc.error, doc.error_code = DocStatus.queued.value, None, None
     session.commit()
     process_document.delay(document_id)
