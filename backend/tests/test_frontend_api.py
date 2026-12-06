@@ -90,7 +90,7 @@ def test_document_detail_issue_summary(client):
     assert inv["issue_count"] == 0 and inv["error_count"] == 0 and inv["top_issue"] is None
     client.patch(f"/api/invoices/{inv['id']}", headers=H, json={"fields": {"total": "125"}, "corrected_by": "qa"})
     inv = detail(client, doc["id"])["invoices"][0]
-    assert inv["error_count"] >= 1 and "subtotal" in inv["top_issue"]
+    assert inv["error_count"] >= 1 and "subtotal" in inv["top_issue"].lower()
 
 
 def test_cross_issue_links_related(client):
@@ -121,7 +121,7 @@ def test_search_hit_top_issue(client):
     inv = detail(client, doc["id"])["invoices"][0]["id"]
     client.patch(f"/api/invoices/{inv}", headers=H, json={"fields": {"total": "125"}, "corrected_by": "qa"})
     hit = client.get("/api/search", headers=H, params={"needs_review": "true"}).json()[0]
-    assert "subtotal" in hit["top_issue"]
+    assert "subtotal" in hit["top_issue"].lower()
 
 
 def test_stats_counts(client):

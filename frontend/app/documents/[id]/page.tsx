@@ -16,7 +16,7 @@ import PageViewer from "@/components/source/PageViewer";
 import SheetTables from "@/components/source/SheetTables";
 import Timeline from "@/components/source/Timeline";
 import { fileUrl, getDocument, getStatus, reprocess } from "@/lib/api";
-import { canRetry, errorSentence, formatDate, money, relativeTime, resultSentence, stageSentence } from "@/lib/text";
+import { canRetry, cardTone, errorSentence, formatDate, money, relativeTime, resultSentence, stageSentence } from "@/lib/text";
 import type { InvoiceSummary } from "@/lib/types";
 import styles from "./document.module.css";
 
@@ -137,7 +137,7 @@ function InvoiceCard({ inv, index, sheet, onHover, onShow }: {
 }) {
   const where = sheet ? (inv.sheet_name ? `Sheet ${inv.sheet_name}` : null)
     : inv.page_start ? (inv.page_end && inv.page_end !== inv.page_start ? `Pages ${inv.page_start}–${inv.page_end}` : `Page ${inv.page_start}`) : null;
-  const tone = inv.error_count > 0 ? "error" : inv.needs_review ? "review" : "ok";
+  const tone = cardTone(inv);
   return (
     <motion.li initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(index, 8) * 0.03, duration: 0.25 }}
                onMouseEnter={() => { onHover(true); onShow(); }} onMouseLeave={() => onHover(false)} onFocus={() => onHover(true)} onBlur={() => onHover(false)}>

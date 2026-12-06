@@ -10,7 +10,7 @@ test("correct a wrong total and watch the check pass", async ({ page }) => {
   await page.getByRole("link", { name: /needs your review/i }).click();
 
   await expect(page.getByRole("heading", { name: f.invoice_number! })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Checks that need attention" })).toContainText(`but total is ${f.total}`);
+  await expect(page.getByRole("list", { name: "Checks that need attention" })).toContainText(`but the total says ${f.total}`);
 
   await page.getByRole("button", { name: /^Total:/ }).click();
   await page.getByRole("textbox", { name: "Total" }).fill(correct);

@@ -293,10 +293,10 @@ def _meta_issues(inv: Invoice) -> list[Issue] | None:
     out = []
     if meta.get("truncated"):
         out.append(Issue(code="SEGMENT_TRUNCATED", field=None, severity="warning",
-                         message=f"text longer than {MAX_CHARS} characters; the middle was not read"))
+                         message=f"Only part of this invoice was read: its text is longer than {MAX_CHARS:,} characters"))
     if meta.get("pages", 0) > LONG_SEGMENT_PAGES:
         out.append(Issue(code="LONG_SEGMENT", field=None, severity="warning",
-                         message=f"{meta['pages']} pages were read as one invoice; check for missed invoices"))
+                         message=f"{meta['pages']} pages were read as one invoice; check whether it holds several"))
     return out
 
 
@@ -307,7 +307,7 @@ def revalidate(session: Session, inv: Invoice) -> None:
     if meta_issues is None:
         error = inv.raw_extraction["_meta"]["extraction_error"]
         issues = [Issue(code="EXTRACTION_FAILED", field=None, severity="error",
-                        message=f"automatic extraction failed ({error}); enter the values manually")]
+                        message=f"Automatic extraction failed ({error}); enter the values manually")]
     else:
         issues = validate_invoice(fields) + meta_issues + check_cross_document(session, inv)
     session.execute(delete(ValidationError).where(ValidationError.invoice_id == inv.id))

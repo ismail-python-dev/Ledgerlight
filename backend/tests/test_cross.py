@@ -23,7 +23,7 @@ def test_duplicate_same_values(db_session):
     b = make(db_session, "b", "b.pdf")
     issues = check_cross_document(db_session, b)
     assert [(i.code, i.severity) for i in issues] == [("DUPLICATE_INVOICE", "warning")]
-    assert "a.pdf" in issues[0].message and str(a.id) in issues[0].message
+    assert issues[0].message == "Also uploaded as a.pdf" and issues[0].related_invoice_id == a.id
 
 
 def test_cross_mismatch_total(db_session):
@@ -31,7 +31,7 @@ def test_cross_mismatch_total(db_session):
     b = make(db_session, "b", "export.xlsx", total=Decimal("125.00"))
     issues = check_cross_document(db_session, b)
     assert [(i.code, i.severity, i.field) for i in issues] == [("CROSS_DOC_MISMATCH", "error", "total")]
-    assert "120.00" in issues[0].message and "125.00" in issues[0].message
+    assert issues[0].message == "The copy in a.pdf differs: total 120.00 there, 125.00 here"
 
 
 def test_supplier_matching_is_lenient(db_session):

@@ -76,3 +76,13 @@ describe("Document page", () => {
     expect(screen.getByRole("link", { name: /INV-1/ })).toHaveAttribute("href", "/invoices/11");
   });
 });
+
+describe("invoice card tone", () => {
+  it("a harmless warning is neutral, not green", async () => {
+    const { cardTone } = await import("@/lib/text");
+    expect(cardTone({ error_count: 0, needs_review: false, issue_count: 1 })).toBe("idle");
+    expect(cardTone({ error_count: 1, needs_review: true, issue_count: 1 })).toBe("error");
+    expect(cardTone({ error_count: 0, needs_review: true, issue_count: 1 })).toBe("review");
+    expect(cardTone({ error_count: 0, needs_review: false, issue_count: 0 })).toBe("ok");
+  });
+});

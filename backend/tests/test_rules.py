@@ -99,3 +99,18 @@ def test_low_confidence_flags_review():
 def test_error_flags_review():
     f = inv(total=None)
     assert needs_review(validate_invoice(f, TODAY), f) is True
+
+
+def test_messages_are_plain_language():
+    msg = lambda issues, code: next(i.message for i in issues if i.code == code)  # noqa: E731
+    assert msg(validate_invoice(inv(invoice_number=None), TODAY), "MISSING_FIELD") == "Invoice number is missing"
+    assert msg(validate_invoice(inv(total="125.00"), TODAY), "TOTAL_MISMATCH") == \
+        "Subtotal 100.00 + tax 20.00 = 120.00, but the total says 125.00"
+    items = [{"description": "a", "quantity": "1", "unit_price": "10", "amount": "10"}]
+    assert msg(validate_invoice(inv(line_items=items), TODAY), "LINE_ITEMS_MISMATCH") == \
+        "Line items add up to 10.00, but the subtotal is 100.00"
+    items = [{"description": "Widget", "quantity": "2", "unit_price": "30", "amount": "65"},
+             {"description": "Gadget", "quantity": "1", "unit_price": "35", "amount": "35"}]
+    assert msg(validate_invoice(inv(line_items=items), TODAY), "LINE_ITEM_MATH") == "Line 1: 2 × 30.00 should be 60.00, not 65.00"
+    assert msg(validate_invoice(inv(field_confidence={"total": 0.3}), TODAY), "LOW_CONFIDENCE") == \
+        "Total was hard to read (confidence 30%)"

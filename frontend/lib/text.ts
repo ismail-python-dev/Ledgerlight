@@ -151,3 +151,10 @@ export function formatDate(iso: string | null): string {
 }
 
 export const issueTone = (severity: Severity): "error" | "review" => (severity === "error" ? "error" : "review");
+
+/** Tone of an invoice summary: a warning that needs no review is neutral (grey), never green. */
+export function cardTone(i: { error_count: number; needs_review: boolean; issue_count: number }): "error" | "review" | "idle" | "ok" {
+  if (i.error_count > 0) return "error";
+  if (i.needs_review) return "review";
+  return i.issue_count > 0 ? "idle" : "ok";
+}

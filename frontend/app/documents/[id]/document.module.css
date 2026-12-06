@@ -7,7 +7,7 @@
 .download:hover { text-decoration: underline; text-underline-offset: 3px; }
 .headerState { display: flex; align-items: center; gap: 12px; justify-content: flex-end; }
 .statusLine { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-small); max-width: 420px; text-align: right; }
-.ok { color: var(--ok); } .review { color: var(--review); } .error { color: var(--error); } .working { color: var(--working); }
+.ok { color: var(--ok); } .review { color: var(--review); } .error { color: var(--error); } .working { color: var(--working); } .idle { color: var(--muted); }
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 22px; margin-top: 22px; align-items: start; }
 .pages { display: grid; grid-template-columns: 122px minmax(0, 1fr); gap: 14px; }

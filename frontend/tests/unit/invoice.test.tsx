@@ -57,7 +57,7 @@ describe("FieldRow", () => {
 });
 
 const issue = (o: Partial<ValidationIssue>): ValidationIssue => ({ code: "MISSING_FIELD", field: "tax", severity: "warning",
-  message: "tax is missing", related_invoice_id: null, related_document_id: null, ...o });
+  message: "Tax is missing", related_invoice_id: null, related_document_id: null, ...o });
 
 describe("IssuesBar", () => {
   it("orders errors first and focuses the field on click", () => {
@@ -127,5 +127,17 @@ describe("InvoiceReview", () => {
     await waitFor(() => expect(api.patchInvoice).toHaveBeenCalledWith(11, { fields: { total: "120" }, corrected_by: "Ismail" }));
     expect(await screen.findByText("All checks passed")).toBeInTheDocument();
     expect(localStorage.getItem("ledgerlight.name")).toBe("Ismail");
+  });
+});
+
+describe("IssuesBar grouping", () => {
+  it("collapses many issues of the same kind and expands on request", () => {
+    const many = Array.from({ length: 6 }, (_, n) => issue({ code: "CROSS_DOC_MISMATCH", severity: "error", field: "total",
+      message: `The copy in file${n}.csv differs: total 1.00 there, 2.00 here`, related_invoice_id: 100 + n }));
+    renderWithQuery(<IssuesBar onFocusField={vi.fn()} issues={[issue({}), ...many]} />);
+    expect(screen.getAllByText(/^The copy in file/)).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Show 4 more like this" }));
+    expect(screen.getAllByText(/^The copy in file/)).toHaveLength(6);
+    expect(screen.getByText("Tax is missing")).toBeInTheDocument();
   });
 });

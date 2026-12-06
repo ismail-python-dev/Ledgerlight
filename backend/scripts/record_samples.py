@@ -41,7 +41,7 @@ def main() -> int:
     print(f"\n{'file':34s} {'status':13s} invoices  notes")
     for name, doc_id in ids.items():
         d = c.get(f"/api/documents/{doc_id}").json()
-        failed_extract = sum(1 for i in d["invoices"] if i["top_issue"] and "automatic extraction failed" in i["top_issue"])
+        failed_extract = sum(1 for i in d["invoices"] if i["top_issue"] and "automatic extraction failed" in i["top_issue"].lower())
         problems += failed_extract + (name in pending)
         note = "STILL RUNNING" if name in pending else (f"{failed_extract} extraction failed" if failed_extract else (d["error"] or ""))
         print(f"{name:34s} {d['status']:13s} {len(d['invoices']):8d}  {note}")
