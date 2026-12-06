@@ -86,3 +86,9 @@ def test_summary_without_items_has_no_dangling_label():
     inv.line_items = []
     text_ = invoice_summary(inv)
     assert "Items" not in text_ and text_.endswith("GBP.")
+
+
+def test_keyword_field_hit_snippet_highlights_the_match(db_session):
+    seed(db_session)
+    hit = search(db_session, "acme", mode="keyword")[0]
+    assert "«Acme»" in hit.snippet

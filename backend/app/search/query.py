@@ -114,14 +114,15 @@ def _keyword(session: Session, q: str, f: SearchFilters, n: int) -> list[SearchH
         .order_by(page_rank.desc()).limit(n)).all()
 
     inv_rank = func.ts_rank_cd(Invoice.search_tsv, tq_simple) + literal(1.0)  # field hits outrank body hits
+    fields_text = func.concat_ws(" · ", Invoice.invoice_number, Invoice.supplier_name, Invoice.customer_name)
+    inv_snippet = func.ts_headline("simple", fields_text, tq_simple, "HighlightAll=true, StartSel=«, StopSel=»")
     invoices = session.execute(
-        select(Document, Invoice, inv_rank.label("rank"))
+        select(Document, Invoice, inv_rank.label("rank"), inv_snippet.label("snippet"))
         .join(Invoice, Invoice.document_id == Document.id)
         .where(Invoice.search_tsv.op("@@")(tq_simple), *conds)
         .order_by(inv_rank.desc()).limit(n)).all()
 
-    hits = [_hit(r, float(r.rank), f"{r.Invoice.invoice_number or ''} · {r.Invoice.supplier_name or ''}",
-                 r.Invoice.page_start) for r in invoices]
+    hits = [_hit(r, float(r.rank), r.snippet or "", r.Invoice.page_start) for r in invoices]
     hits += [_hit(r, float(r.rank), r.snippet or "", r.page_no) for r in pages]
     return _dedupe(sorted(hits, key=lambda h: -h.score))
 
