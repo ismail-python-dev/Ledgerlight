@@ -1,4 +1,0 @@
-{
- "model": "nvidia/nemotron-3.5-super-vl:free",
- "response": "{\"invoice_number\": \"INV-1001\", \"invoice_date\": \"2026-03-15\", \"supplier_name\": \"Acme Supplies Ltd\", \"customer_name\": \"Globex Corp\", \"subtotal\": 100.00, \"tax\": 20.00, \"total\": 120.00, \"currency\": \"GBP\", \"line_items\": [{\"description\": \"Widget\", \"quantity\": 2, \"unit_price\": 30.00, \"amount\": 60.00}, {\"description\": \"Gadget\", \"quantity\": 1, \"unit_price\": 40.00, \"amount\": 40.00}], \"field_confidence\": {\"invoice_number\": 0.99, \"invoice_date\": 0.99, \"supplier_name\": 0.98, \"customer_name\": 0.98, \"subtotal\": 0.98, \"tax\": 0.98, \"total\": 0.98, \"currency\": 0.99}}"
-}
