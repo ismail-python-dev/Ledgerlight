@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 
 MAX_CHARS, HEAD_CHARS, TAIL_CHARS = 60_000, 45_000, 15_000
 ATTEMPTS = 3
+MAX_TOKENS, REASONING_TOKENS = 12_000, 4_000  # answer budget = MAX_TOKENS - reasoning (a 70-line invoice fits)
 BACKOFF_S = (2, 4)
 DEFAULT_PRESENT_CONFIDENCE = 0.9
 
@@ -78,7 +79,10 @@ class LLMClient:
                         timeout=self.settings.llm_timeout_s, max_retries=0)
         resp = client.chat.completions.create(
             model=self.settings.llm_model, messages=messages, temperature=0,
-            response_format={"type": "json_object"}, max_tokens=8000)
+            response_format={"type": "json_object"}, max_tokens=MAX_TOKENS,
+            # Reasoning models can otherwise spend the whole budget thinking and return no answer
+            # (seen on an ambiguous invoice: 8000 reasoning tokens, empty content). OpenRouter caps it.
+            extra_body={"reasoning": {"max_tokens": REASONING_TOKENS}})
         return resp.choices[0].message.content or ""
 
     @staticmethod
