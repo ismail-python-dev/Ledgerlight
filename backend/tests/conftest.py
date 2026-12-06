@@ -84,3 +84,5 @@ def clean_db(migrated_db):
     session = SessionLocal()
     yield session
     session.close()
+    with migrated_db.begin() as c:  # leave nothing behind for rollback-style tests
+        c.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
