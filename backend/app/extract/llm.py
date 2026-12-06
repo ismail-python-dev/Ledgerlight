@@ -2,7 +2,8 @@
 
 LLM_MODE:
   live    call the model
-  record  call the model and save each response under fixtures/llm_replay/<sha256>.json
+  record  serve a saved response when one exists, otherwise call the model and save it
+          under fixtures/llm_replay/<sha256>.json
   replay  never call the network; serve saved responses (tests, CI, demos without a key)
 """
 from __future__ import annotations
@@ -100,10 +101,10 @@ class LLMClient:
     def complete_json(self, system: str, user: str) -> dict:
         key = self._key(system, user)
         path = self.replay_dir / f"{key}.json"
-        if self.mode == "replay":
-            if not path.exists():
-                raise LLMError("no recording for this prompt (LLM_MODE=replay)")
+        if self.mode in ("replay", "record") and path.exists():  # record reuses answers it already has
             return _parse_json(json.loads(path.read_text(encoding="utf-8"))["response"])
+        if self.mode == "replay":
+            raise LLMError("no recording for this prompt (LLM_MODE=replay)")
 
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         last: Exception | None = None

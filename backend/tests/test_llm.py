@@ -101,3 +101,13 @@ def test_recorded_live_response_replays():
     If the prompt changes, re-record: python -m app.extract.llm < text (LLM_MODE=record)."""
     inv = extract_invoice(INVOICE_TEXT, LLMClient(get_settings(), mode="replay"))
     assert inv.invoice_number == "INV-1001" and inv.total == Decimal("120.00") and inv.currency == "GBP"
+
+
+def test_record_mode_reuses_existing_recordings(tmp_path):
+    """record = replay when an answer is already recorded, else call the model and save it (saves free quota)."""
+    first = client(fake(json.dumps(INVOICE_FIELDS)), tmp_path, mode="record")
+    first.complete_json("sys", "user-1")
+    t = fake(RuntimeError("must not be called"))
+    again = client(t, tmp_path, mode="record")
+    assert again.complete_json("sys", "user-1")["invoice_number"] == "INV-1001"
+    assert t.calls == []
