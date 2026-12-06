@@ -84,7 +84,7 @@ def line_f1(expected: list[dict], got: list[dict]) -> float | None:
     """F1 over the multiset of line amounts (description wording varies too much to compare)."""
     exp = Counter(a for li in expected if (a := amount(li.get("amount"))) is not None)
     gotc = Counter(a for li in got if (a := amount(li.get("amount"))) is not None)
-    if not exp and not gotc:
+    if not exp:  # the label holds no line amounts: nothing to score against
         return None
     hit = sum((exp & gotc).values())
     if hit == 0:

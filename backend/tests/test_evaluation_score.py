@@ -48,6 +48,8 @@ def test_line_f1_over_amounts():
     assert line_f1(exp, [{"amount": "20.00"}, {"amount": "10.00"}]) == 1.0
     assert line_f1([], []) is None
     assert line_f1(exp, []) == 0.0
+    # label holds no line amounts (e.g. only unit prices): nothing to score against
+    assert line_f1([{"amount": None, "unit_price": "9.20"}], [{"amount": "9.20"}]) is None
 
 
 def _label(start, end, number):
@@ -91,3 +93,20 @@ def test_summarize_accuracy_and_never_invents():
     assert s["per_field"]["total"]["accuracy"] == 0.5
     assert s["overall"]["accuracy"] == 0.5
     assert s["never_invents"] == 0.5
+
+
+def test_amount_variants_cover_us_eu_and_spaced_formats():
+    from evaluation.components import amount_variants
+    v = amount_variants("1234.50")
+    assert {"123450"} <= v  # 1,234.50 / 1.234,50 / 1 234,50 all fold to the same digits
+    assert "1234" in amount_variants("1234.00")
+
+
+def test_findable_reports_share_of_label_values_in_text():
+    from evaluation.components import findable
+    inv = {"fields": {"invoice_number": "INV-7", "supplier_name": "Acme Ltd", "total": "1234.50",
+                      "invoice_date": "2024-01-02", "customer_name": None, "subtotal": None, "tax": None,
+                      "currency": "USD"}, "accept": {}}
+    r = findable(inv, "ACME LTD\nInvoice INV 7\nTotal 1.234,50")
+    assert r["fields"] == {"invoice_number": True, "supplier_name": True, "total": True}
+    assert findable(inv, "ACME LTD")["share"] == round(1 / 3, 4)

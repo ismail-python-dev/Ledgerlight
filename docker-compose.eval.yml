@@ -1,0 +1,18 @@
+# Evaluation overlay (Task 7). Use together with the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d --build
+# - mounts the labelled dataset (data/generated, built by datagen) read-only and the reports folder
+# - the worker records real LLM answers into backend/fixtures/llm_eval (git-ignored: DocILE-derived)
+#   and reuses them on every rerun, so a rerun costs no LLM quota
+services:
+  api:
+    volumes:
+      - ./data:/data:ro
+      - ./reports:/reports
+      - ./backend/fixtures/llm_eval:/app/fixtures/llm_eval
+  worker:
+    environment:
+      LLM_MODE: record
+      LLM_REPLAY_DIR: fixtures/llm_eval
+    volumes:
+      - ./data:/data:ro
+      - ./backend/fixtures/llm_eval:/app/fixtures/llm_eval
