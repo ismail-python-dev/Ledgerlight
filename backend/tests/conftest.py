@@ -6,7 +6,7 @@ They use database `invoices_test` and bucket `test-documents`, never the dev dat
 """
 import os
 
-os.environ.setdefault("API_KEY", "test-key")
+os.environ["API_KEY"] = "test-key"
 os.environ["LLM_MODE"] = "replay"
 _base = os.environ.get("DATABASE_URL", "postgresql+psycopg://invoices:invoices@localhost:5432/invoices")
 os.environ["DATABASE_URL"] = _base.rsplit("/", 1)[0] + "/invoices_test"
@@ -86,3 +86,32 @@ def clean_db(migrated_db):
     session.close()
     with migrated_db.begin() as c:  # leave nothing behind for rollback-style tests
         c.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
+
+
+class FakeLLM:
+    """Answers with INVOICE_FIELDS, taking the invoice number from the text like a model would."""
+
+    def __init__(self):
+        self.calls = 0
+        self.fail = False
+
+    def __call__(self, messages):
+        import json
+        import re
+        from tests.factories import INVOICE_FIELDS
+        self.calls += 1
+        if self.fail:
+            raise TimeoutError("model timed out")
+        m = re.search(r"Invoice No:\s*(\S+)", messages[-1]["content"])
+        return json.dumps({**INVOICE_FIELDS, "invoice_number": m.group(1) if m else None})
+
+
+@pytest.fixture
+def llm(monkeypatch):
+    from app import pipeline
+    from app.config import get_settings
+    from app.extract.llm import LLMClient
+    fake = FakeLLM()
+    monkeypatch.setattr(pipeline, "make_llm_client",
+                        lambda: LLMClient(get_settings(), transport=fake, mode="live", sleep=lambda s: None))
+    return fake

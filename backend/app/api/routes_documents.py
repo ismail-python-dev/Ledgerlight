@@ -1,0 +1,138 @@
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import pipeline, storage
+from ..config import get_settings
+from ..db import get_session
+from ..ingest.types import CONTENT_TYPES, FileType, UnsupportedFileError
+from ..models import DocStatus, Document, Invoice, JobStage, JobStatus, Page, ProcessingJob
+from ..tasks import process_document
+from .deps import limiter, require_api_key
+from .schemas import DocumentDetail, DocumentList, DocumentOut, PageOut, StatusOut, UploadResult
+
+router = APIRouter(prefix="/api/documents", tags=["documents"], dependencies=[Depends(require_api_key)])
+MAX_FILES = 50
+CHUNK = 1024 * 1024
+
+
+class TooLarge(Exception):
+    pass
+
+
+async def _read_capped(f: UploadFile, limit: int) -> bytes:
+    buf = bytearray()
+    while chunk := await f.read(CHUNK):
+        buf += chunk
+        if len(buf) > limit:
+            raise TooLarge
+    return bytes(buf)
+
+
+def _get_doc(session: Session, doc_id: int) -> Document:
+    doc = session.get(Document, doc_id)
+    if doc is None:
+        raise HTTPException(404, "document not found")
+    return doc
+
+
+@router.post("", status_code=202, response_model=list[UploadResult])
+@limiter.limit("20/minute")
+async def upload(request: Request, files: list[UploadFile] = File(...), session: Session = Depends(get_session)):
+    if not 1 <= len(files) <= MAX_FILES:
+        raise HTTPException(422, f"send between 1 and {MAX_FILES} files")
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    results: list[UploadResult] = []
+    rejected_codes = []
+    for f in files:
+        name = (f.filename or "upload").replace("\\", "/").rsplit("/", 1)[-1]
+        try:
+            data = await _read_capped(f, limit)
+            doc, created = pipeline.create_document(session, name, data)
+        except TooLarge:
+            rejected_codes.append(413)
+            results.append(UploadResult(id=None, filename=name, status="rejected",
+                                        error=f"file larger than {get_settings().max_upload_mb} MB"))
+            continue
+        except UnsupportedFileError as e:
+            rejected_codes.append(415)
+            results.append(UploadResult(id=None, filename=name, status="rejected", error=str(e)))
+            continue
+        if created and doc.status == DocStatus.queued.value:
+            process_document.delay(doc.id)
+            session.refresh(doc)
+        results.append(UploadResult(id=doc.id, filename=name, status=doc.status, error=doc.error,
+                                    duplicate_of=None if created else doc.id))
+    if len(rejected_codes) == len(results):  # nothing accepted: answer with the error status
+        raise HTTPException(rejected_codes[0], results[0].error)
+    return results
+
+
+@router.get("", response_model=DocumentList)
+def list_documents(status: str | None = None, q: str | None = None, limit: int = 50, offset: int = 0,
+                   session: Session = Depends(get_session)):
+    limit = max(1, min(limit, 200))
+    conds = []
+    if status:
+        conds.append(Document.status == status)
+    if q:
+        conds.append(Document.filename.ilike(f"%{q}%"))
+    total = session.scalar(select(func.count(Document.id)).where(*conds))
+    counts = (select(Invoice.document_id, func.count(Invoice.id).label("n")).group_by(Invoice.document_id)
+              .subquery())
+    rows = session.execute(select(Document, func.coalesce(counts.c.n, 0))
+                           .outerjoin(counts, counts.c.document_id == Document.id).where(*conds)
+                           .order_by(Document.id.desc()).offset(offset).limit(limit)).all()
+    items = [DocumentOut.model_validate(d).model_copy(update={"invoice_count": n}) for d, n in rows]
+    return DocumentList(items=items, total=total)
+
+
+@router.get("/{doc_id}", response_model=DocumentDetail)
+def get_document(doc_id: int, session: Session = Depends(get_session)):
+    doc = _get_doc(session, doc_id)
+    out = DocumentDetail.model_validate(doc)
+    return out.model_copy(update={"invoice_count": len(doc.invoices)})
+
+
+@router.get("/{doc_id}/status", response_model=StatusOut)
+def get_status(doc_id: int, session: Session = Depends(get_session)):
+    doc = _get_doc(session, doc_id)
+    finished = (JobStatus.succeeded.value, JobStatus.failed.value, JobStatus.dead.value)
+    if doc.file_type == FileType.PDF.value:
+        done = session.scalar(select(func.count(func.distinct(ProcessingJob.page_no))).where(
+            ProcessingJob.document_id == doc_id, ProcessingJob.stage == JobStage.page.value,
+            ProcessingJob.status.in_(finished)))
+    else:
+        done = doc.page_count or 0 if any(j.stage == JobStage.ingest.value and j.status == JobStatus.succeeded.value
+                                          for j in doc.jobs) else 0
+    return StatusOut(status=doc.status, pages_total=doc.page_count, pages_done=done, error=doc.error)
+
+
+@router.get("/{doc_id}/file")
+def get_file(doc_id: int, session: Session = Depends(get_session)):
+    doc = _get_doc(session, doc_id)
+    data = storage.get_bytes(doc.storage_key)
+    ctype = CONTENT_TYPES.get(FileType(doc.file_type), "application/octet-stream") \
+        if doc.file_type in FileType._value2member_map_ else "application/octet-stream"
+    safe = "".join(c for c in doc.filename if c.isalnum() or c in "._- ")[:200] or "document"
+    return Response(content=data, media_type=ctype,
+                    headers={"Content-Disposition": f'attachment; filename="{safe}"'})
+
+
+@router.get("/{doc_id}/pages/{page_no}", response_model=PageOut)
+def get_page(doc_id: int, page_no: int, session: Session = Depends(get_session)):
+    _get_doc(session, doc_id)
+    page = session.scalar(select(Page).where(Page.document_id == doc_id, Page.page_no == page_no))
+    if page is None:
+        raise HTTPException(404, "page not found")
+    return page
+
+
+@router.post("/{doc_id}/reprocess", status_code=202, response_model=DocumentOut)
+def reprocess(doc_id: int, session: Session = Depends(get_session)):
+    doc = _get_doc(session, doc_id)
+    if doc.status in (DocStatus.processing.value, DocStatus.queued.value):
+        raise HTTPException(409, f"document is {doc.status}")
+    pipeline.reprocess(session, doc_id)
+    session.expire_all()
+    return _get_doc(session, doc_id)

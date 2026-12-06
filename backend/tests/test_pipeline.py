@@ -1,38 +1,11 @@
-import json
-import re
-
 import pytest
 from sqlalchemy import select
 
 from app import pipeline, tasks
 from app.config import get_settings
-from app.extract.llm import LLMClient
 from app.models import Chunk, Document, Invoice, ProcessingJob, ValidationError
-from tests.factories import (INVOICE_FIELDS, INVOICE_TEXT, SHEET_ROWS, make_encrypted_pdf, make_image,
+from tests.factories import (INVOICE_TEXT, SHEET_ROWS, make_encrypted_pdf, make_image,
                              make_text_pdf, make_xlsx)
-
-
-class FakeLLM:
-    """Answers with INVOICE_FIELDS, taking the invoice number from the text like a model would."""
-
-    def __init__(self):
-        self.calls = 0
-        self.fail = False
-
-    def __call__(self, messages):
-        self.calls += 1
-        if self.fail:
-            raise TimeoutError("model timed out")
-        m = re.search(r"Invoice No:\s*(\S+)", messages[-1]["content"])
-        return json.dumps({**INVOICE_FIELDS, "invoice_number": m.group(1) if m else None})
-
-
-@pytest.fixture
-def llm(monkeypatch):
-    fake = FakeLLM()
-    monkeypatch.setattr(pipeline, "make_llm_client",
-                        lambda: LLMClient(get_settings(), transport=fake, mode="live", sleep=lambda s: None))
-    return fake
 
 
 def upload(session, name, data):
