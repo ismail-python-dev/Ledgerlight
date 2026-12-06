@@ -1,0 +1,37 @@
+.filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin: 26px 0 18px; }
+.segments { display: flex; gap: 2px; padding: 5px; border-radius: 999px; background: rgba(255,255,255,.5);
+  border: 1px solid rgba(255,255,255,.85); backdrop-filter: blur(16px); }
+.segment { position: relative; padding: 8px 15px; border-radius: 999px; font-size: var(--fs-small); color: #4a5575; }
+.segment[aria-pressed="true"] { color: var(--ink); }
+.segmentBg { position: absolute; inset: 0; border-radius: inherit; background: rgba(255,255,255,.92); box-shadow: 0 2px 10px -2px rgba(40,60,140,.28); }
+.segment span { position: relative; }
+.search { width: min(320px, 100%); padding: 10px 16px; border-radius: 999px; background: rgba(255,255,255,.6);
+  border: 1px solid rgba(255,255,255,.9); backdrop-filter: blur(16px); font-size: var(--fs-small); }
+.search::placeholder { color: var(--faint); }
+
+.list { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.row { position: relative; overflow: hidden; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 14px 20px; }
+.main { min-width: 0; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.name:hover { text-decoration: underline; text-underline-offset: 3px; }
+.meta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 2px; font-size: var(--fs-micro); color: var(--faint); }
+.state { display: flex; align-items: center; gap: 12px; justify-content: flex-end; text-align: right; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-small); max-width: 360px; }
+.ok { color: var(--ok); } .review { color: var(--review); } .error { color: var(--error); } .working { color: var(--working); }
+.line { position: absolute; left: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, #8fa8ff, #b59cff); transition: width .6s var(--ease); }
+
+.more { margin: 18px auto 0; display: flex; justify-content: center; }
+.count { color: var(--faint); font-size: var(--fs-micro); margin-top: 12px; text-align: center; }
+
+.failed { margin-top: 22px; padding: 6px 8px; }
+.failedToggle { width: 100%; display: flex; justify-content: space-between; padding: 10px 12px; font-weight: 500; color: var(--error); }
+.failedList { list-style: none; overflow: hidden; }
+.failedList li { display: grid; grid-template-columns: minmax(0, 220px) 1fr; gap: 4px 16px; padding: 10px 12px; border-top: 1px solid rgba(255,255,255,.7); font-size: var(--fs-small); }
+.failedList li a { font-weight: 500; overflow-wrap: anywhere; }
+.failedList li small { grid-column: 2; color: var(--faint); font-size: var(--fs-micro); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 720px) {
+  .row { grid-template-columns: 40px minmax(0, 1fr); }
+  .state { grid-column: 2; justify-content: flex-start; text-align: left; }
+  .failedList li { grid-template-columns: 1fr; } .failedList li small { grid-column: 1; }
+}
