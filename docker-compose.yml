@@ -45,7 +45,6 @@ services:
 
   s3:
     # S3-compatible object store (MinIO no longer publishes free images).
-    # Production: point S3_ENDPOINT at AWS S3 instead.
     image: chrislusf/seaweedfs:latest
     entrypoint: ["/bin/sh", "-c"]
     command:

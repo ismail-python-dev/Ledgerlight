@@ -133,7 +133,7 @@ All settings come from `.env` (see [.env.example](.env.example)):
 | `LLM_MODE` | `replay` | `live`, `record` or `replay` (see below). |
 | `LLM_BASE_URL`, `LLM_MODEL` | OpenRouter, Nemotron 3.5 Super VL (free) | Any OpenAI-compatible endpoint. |
 | `API_KEY` | `change-me-dev-key` | Required on every API call. **Change it.** |
-| `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | dev values | Object storage. Point `S3_ENDPOINT` at AWS S3 in production. |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET` | dev values | Object storage (SeaweedFS, S3-compatible). |
 | `MAX_UPLOAD_MB`, `MAX_PAGES` | 200, 2000 | Upload limits. |
 | `REVIEW_CONFIDENCE` | 0.6 | Fields below this confidence send an invoice to review. |
 | `OCR_TEXT_MIN_CHARS` | 50 | PDF pages with less text than this are OCR'd. |

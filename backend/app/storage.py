@@ -1,4 +1,4 @@
-"""S3-compatible object storage (SeaweedFS locally, AWS S3 in production)."""
+"""S3-compatible object storage (SeaweedFS)."""
 from __future__ import annotations
 
 from functools import lru_cache
