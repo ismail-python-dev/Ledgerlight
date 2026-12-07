@@ -12,3 +12,6 @@ augraphy_cache/
 # evaluation: DocILE-derived LLM answers and values never leave this machine
 backend/fixtures/llm_eval/
 reports/evaluation/private/
+
+# generated summary tables (python -m evaluation report)
+reports/evaluation/metrics.md

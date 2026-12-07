@@ -8,7 +8,7 @@ Built for an AI Engineer take-home assignment. Everything runs locally with `doc
 |---|---|
 | Architecture & design decisions | [docs/architecture.md](docs/architecture.md) |
 | Database schema | [docs/database-schema.md](docs/database-schema.md) |
-| Evaluation report (measured metrics) | [reports/evaluation.md](reports/evaluation.md) · full tables: [reports/evaluation/metrics.md](reports/evaluation/metrics.md) |
+| Evaluation report (measured metrics) | [reports/evaluation.md](reports/evaluation.md) |
 | Test results | [reports/test-results.md](reports/test-results.md) |
 | Dataset generator | [datagen/README.md](datagen/README.md) |
 
@@ -186,7 +186,7 @@ DocILE content is used under its research licence and is never committed. Rebuil
 docker compose -f docker-compose.yml -f docker-compose.eval.yml up -d
 docker compose exec api python -m evaluation components         # tier 2: all 1,012 files, no LLM
 docker compose exec api python -m evaluation system --reset      # tier 1: 90 files end to end with the LLM
-docker compose exec api python -m evaluation report              # writes reports/evaluation/metrics.md
+docker compose exec api python -m evaluation report              # writes the summary tables
 ```
 
 ## Operations

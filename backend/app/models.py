@@ -1,4 +1,4 @@
-"""ORM models. Schema is documented in docs/design.md ("Data model")."""
+"""ORM models. The schema is documented in docs/database-schema.md."""
 from __future__ import annotations
 
 import enum
