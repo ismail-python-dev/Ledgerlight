@@ -17,7 +17,7 @@ Built for an AI Engineer take-home assignment. Everything runs locally with `doc
 Requirements: Docker Desktop (or Docker Engine + Compose v2), about 6 GB of free disk and 8 GB of RAM. No GPU is needed.
 
 ```bash
-git clone <this repo> && cd <repo>
+git clone https://github.com/ismail-python-dev/Ledgerlight.git && cd Ledgerlight
 cp .env.example .env          # defaults work as-is: LLM_MODE=replay needs no API key
 docker compose up -d --build  # first build ~5-10 min (Tesseract, Python and Node dependencies)
 ```
