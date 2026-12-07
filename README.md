@@ -2,7 +2,7 @@
 
 Upload invoices as PDF, JPG, PNG, TIFF, XLSX, XLS or CSV, including scans, poor photos, 1,000-page PDFs and broken files. Ledgerlight reads them, extracts the invoice fields with an LLM, checks the numbers, flags what needs a person, and makes everything searchable through a REST API and a web app.
 
-Built for the AI Engineer take-home (`Tasks.txt`). Everything runs locally with `docker compose` on free, open-source components. The only external service is a free LLM, and it is optional (see [LLM modes](#llm-modes)).
+Built for an AI Engineer take-home assignment. Everything runs locally with `docker compose` on free, open-source components. The only external service is a free LLM, and it is optional (see [LLM modes](#llm-modes)).
 
 | | |
 |---|---|

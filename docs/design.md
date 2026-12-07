@@ -1,6 +1,6 @@
 # Invoice Document Intelligence — Design
 
-Source requirements: `Tasks.txt` (AI Engineer take-home). This document records the design decisions that the implementation plans build on.
+Source requirements: the AI Engineer take-home assignment. This document records the design decisions that the implementation plans build on.
 
 ## Goals
 
