@@ -125,7 +125,7 @@ def _reset() -> None:
 
     from app.db import engine
     with engine.begin() as c:
-        c.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
+        c.execute(text("TRUNCATE documents CASCADE"))
 
 
 def run(a) -> int:

@@ -16,7 +16,7 @@ def main() -> int:
         return 1
     with engine.begin() as c:
         n = c.execute(text("select count(*) from documents")).scalar()
-        c.execute(text("TRUNCATE documents RESTART IDENTITY CASCADE"))
+        c.execute(text("TRUNCATE documents CASCADE"))
     print(f"removed {n} documents and everything derived from them")
     return 0
 
