@@ -1,84 +1,70 @@
 # Database schema
 
-PostgreSQL 16 with the `pgvector` extension. The schema is created by Alembic migrations (`backend/migrations/versions/`), which run automatically when the `api` container starts. The ORM models are in `backend/app/models.py`.
+The database is PostgreSQL with the `pgvector` add-on. The tables are created automatically when the `api` container starts. The code for them is in `backend/app/models.py`.
 
-## Entity-relationship diagram
+## Diagram
 
 ```mermaid
 erDiagram
     documents ||--o{ pages : "has"
     documents ||--o{ invoices : "contains"
     documents ||--o{ processing_jobs : "history"
-    documents ||--o{ chunks : "indexed as"
+    documents ||--o{ chunks : "search text"
     invoices ||--o{ line_items : "has"
-    invoices ||--o{ validation_errors : "flagged with"
-    invoices ||--o{ corrections : "edited by"
-    invoices |o--o{ chunks : "summary"
-    invoices |o--o{ validation_errors : "related_invoice_id"
+    invoices ||--o{ validation_errors : "problems"
+    invoices ||--o{ corrections : "changes"
 
     documents {
         bigint id PK
         varchar filename
-        varchar file_type "pdf|png|jpg|tiff|xlsx|xls|csv"
-        varchar sha256 UK "content hash: idempotent upload"
-        bigint size_bytes
-        varchar storage_key "S3 key of the original"
+        varchar file_type
+        varchar sha256 "fingerprint of the file"
+        varchar storage_key "where the file is stored"
         int page_count
-        varchar status "queued|processing|completed|needs_review|failed"
+        varchar status
         text error
-        varchar error_code "stable code for the UI"
-        timestamptz created_at
-        timestamptz updated_at
     }
     pages {
         bigint id PK
         bigint document_id FK
-        int page_no "unique per document"
-        text text "extracted text"
-        varchar method "text|ocr|sheet"
+        int page_no
+        text text
+        varchar method "text, ocr or sheet"
         float ocr_confidence
-        varchar image_key "rendered page image in S3"
-        tsvector tsv "generated, GIN"
     }
     invoices {
         bigint id PK
         bigint document_id FK
         int page_start
         int page_end
-        varchar sheet_name
         varchar invoice_number
         date invoice_date
         varchar supplier_name
         varchar customer_name
-        numeric subtotal "18,2"
-        numeric tax "18,2"
-        numeric total "18,2"
-        char currency "ISO 4217"
-        jsonb raw_extraction "LLM / mapper output as returned"
-        jsonb field_confidence "per field 0..1"
+        numeric subtotal
+        numeric tax
+        numeric total
+        char currency
+        jsonb raw_extraction "the AI answer as returned"
+        jsonb field_confidence
         bool needs_review
-        tsvector search_tsv "generated, GIN"
-        timestamptz created_at
-        timestamptz updated_at
     }
     line_items {
         bigint id PK
         bigint invoice_id FK
-        int position
         text description
-        numeric quantity "18,4"
-        numeric unit_price "18,4"
-        numeric amount "18,2"
+        numeric quantity
+        numeric unit_price
+        numeric amount
     }
     validation_errors {
         bigint id PK
         bigint invoice_id FK
-        varchar code "TOTAL_MISMATCH, ..."
+        varchar code
         varchar field
-        varchar severity "error|warning"
+        varchar severity "error or warning"
         text message
-        bigint related_invoice_id "duplicate / mismatch counterpart"
-        timestamptz created_at
+        bigint related_invoice_id
     }
     corrections {
         bigint id PK
@@ -92,9 +78,8 @@ erDiagram
     processing_jobs {
         bigint id PK
         bigint document_id FK
-        varchar stage "ingest|page|extract|finalize|index"
-        int page_no
-        varchar status "queued|running|succeeded|failed|dead"
+        varchar stage
+        varchar status
         int attempts
         text error
         timestamptz started_at
@@ -103,51 +88,31 @@ erDiagram
     chunks {
         bigint id PK
         bigint document_id FK
-        bigint invoice_id FK "null for page chunks"
-        int page_no
-        varchar kind "page|summary"
+        bigint invoice_id FK
         text content
-        vector embedding "384-d, HNSW cosine"
+        vector embedding
     }
 ```
 
-Every foreign key is `ON DELETE CASCADE`: deleting a document removes everything derived from it.
-
 ## Tables
 
-| Table | What it stores (brief requirement) | Notes |
-|---|---|---|
-| `documents` | **Document metadata**: one row per uploaded file. | `sha256` is unique, so uploading the same bytes again returns the existing document. The original file is kept in object storage (`storage_key`), not in the database. |
-| `pages` | **Extracted text**: one row per PDF page, image frame or spreadsheet sheet. | `method` records how the text was obtained, and `ocr_confidence` is the mean Tesseract confidence. `tsv` is a generated full-text column. |
-| `invoices` | **Structured results**: one row per invoice found. A PDF may hold many, and a spreadsheet may hold hundreds. | Amounts are `numeric`, never float. `raw_extraction` keeps the model's answer before normalisation for audit, and `field_confidence` drives the review flag. |
-| `line_items` | Line items of an invoice, in order. | |
-| `validation_errors` | **Validation errors**: one row per issue found by the rules. | `severity=error` sets `needs_review`. `related_invoice_id` points at the other invoice of a duplicate or cross-document mismatch. |
-| `corrections` | **Manual corrections**: append-only audit trail. | Rows are never updated or deleted. The invoice row holds the current value, and this table holds how it got there. |
-| `processing_jobs` | **Processing history**: one row per pipeline stage (and per page for page jobs). | Attempts, errors and timings. A `dead` job is what reprocessing restarts. |
-| `chunks` | **Semantic search** index. | Text chunks of about 1,000 characters (150 overlap) per page, plus one `summary` chunk per invoice. Embedded with `BAAI/bge-small-en-v1.5`. |
-
-## Indexes
-
-| Index | Used by |
+| Table | What it stores |
 |---|---|
-| `documents.sha256` (unique) | Idempotent upload / exact-duplicate detection. |
-| `documents.status` | Status filters, dashboard counts. |
-| `pages (document_id, page_no)` unique | Page lookup, at most one row per page. |
-| `pages.tsv` GIN | Keyword search over document text. |
-| `invoices.search_tsv` GIN | Keyword search over invoice number, supplier and customer. |
-| `invoices (lower(trim(supplier_name)), upper(invoice_number))` | Duplicate and cross-document check (same supplier and number). |
-| `invoices (regexp_replace(upper(invoice_number), '[^A-Z0-9]', '', 'g'))` | The same check when only the number matches but its punctuation differs (`INV-001` vs `INV001`). |
-| `invoices.invoice_date`, `.total`, `.currency`, `.needs_review`, `.document_id` | Search filters (date range, amount range, currency, review queue). |
-| `chunks.embedding` HNSW (`vector_cosine_ops`) | Semantic search, nearest neighbours by cosine distance. |
-| `chunks (invoice_id, kind)` | Replacing an invoice's summary chunk after a correction. |
-| `validation_errors.code`, `.invoice_id`; `corrections.invoice_id`; `line_items.invoice_id`; `processing_jobs.document_id`, `.status` | Joins and the failed-jobs view. |
+| `documents` | One row per uploaded file: name, type, size, status. The file itself is in file storage, not here. |
+| `pages` | The text read from each page or sheet, and how it was read. |
+| `invoices` | One row per invoice found, with the extracted fields. One file can hold many invoices. |
+| `line_items` | The item rows of each invoice. |
+| `validation_errors` | Each problem the checks found. For a duplicate or mismatch, it points to the other invoice. |
+| `corrections` | Every manual change: old value, new value, who and when. Rows are only added, never changed. |
+| `processing_jobs` | The history of each processing step, with attempts, errors and times. |
+| `chunks` | Pieces of text with their number form (embedding), used for search by meaning. |
+
+Deleting a document also deletes everything that belongs to it.
 
 ## Search
 
-`GET /api/search?q=…&mode=keyword|semantic|hybrid` (`backend/app/search/query.py`):
+* **Keyword search** uses PostgreSQL's built-in text search on page text and on invoice number, supplier and customer.
+* **Search by meaning** turns the question into numbers and finds the closest text pieces in `chunks`.
+* **Hybrid** (the default) joins both result lists.
 
-* **keyword:** `websearch_to_tsquery` against `pages.tsv` and `invoices.search_tsv`, ranked with `ts_rank_cd`.
-* **semantic:** the query is embedded with the same model and the nearest `chunks` are found by cosine distance.
-* **hybrid (default):** both lists are merged with Reciprocal Rank Fusion (k = 60).
-
-Filters work in every mode and are invoice-level: supplier, currency, status, needs_review, date range, total range. All SQL is parameterised.
+Filters work in every mode: supplier, currency, status, needs review, date range and amount range. Indexes exist for these filters and for the duplicate check.
