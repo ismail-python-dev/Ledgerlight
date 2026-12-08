@@ -1,0 +1,116 @@
+AI PROMPTS AND DISCLOSURE OF AI-ASSISTED DEVELOPMENT
+====================================================
+
+Below are some of the prompts I used while building this project. They are not the
+full history, just a few examples to show how I worked with the AI tools in each part.
+
+
+1. SYNTHETIC DATA
+-----------------
+
+Prompt 1:
+I have the DocILE dataset downloaded with PDFs and annotations. I need test data for an
+invoice processing system but I don't want to hand label anything. Can you write a
+python script that takes DocILE invoices and turns them into other formats like scanned
+looking JPG, PNG and TIFF images, so the labels still come from the original
+annotations? Add a few quality levels, clean, mild, medium and severe, with noise, blur,
+rotation and some paper texture, so I can see how OCR holds up on bad scans.
+
+Prompt 2:
+Now I also need spreadsheet versions. Export some invoices as CSV, XLSX and old XLS
+files, some with one row per invoice and some with one row per line item. Also make a
+few PDF and Excel pairs that are the same invoice, and in some pairs change the total a
+little so the system has something to catch when it compares the two.
+
+Prompt 3:
+I need a stress test file, one big PDF around 1000 pages made of many invoices joined
+together, and a couple of smaller bundles with several invoices in one file. Keep a
+label file that says which pages belong to which invoice so I can measure if the
+splitter gets it right.
+
+Prompt 4:
+Make some broken and tricky files too using fake data. Duplicates of the same invoice,
+invoices where the line items don't add up to the subtotal, missing invoice number or
+date, wrong tax, and some corrupted files like a cut off PDF, an empty file, and a file
+with the wrong extension. Write a label for each one saying what problem is planted, and
+add a small verify script that checks every file opens and matches its label.
+
+
+2. API
+------
+
+I want a REST API in FastAPI for the invoice system. Users should be able to upload one
+or many files, get back a job id straight away and then check the job status while the
+work happens in the background. I also need endpoints to list documents and invoices,
+see one invoice with its line items and validation errors, correct a field by hand,
+reprocess a failed file and search. Keep it simple but production minded, with an API
+key, upload size and type checks, rate limiting, a health check and clear error
+messages instead of stack traces.
+
+
+3. DATABASE
+-----------
+
+Help me design the database for this in PostgreSQL. I want one database, no separate
+vector store, so use pgvector for the semantic search part and normal full text search
+for keywords. The original files should go to object storage and the database only
+keeps the path and a hash. Think about tables for documents, pages, invoices, line
+items, validation errors, processing jobs and a history of manual corrections. Large
+PDFs should be handled page by page. Also explain how duplicates should be detected
+without blocking the upload.
+
+
+4. FRONTEND
+-----------
+
+Build a Next.js frontend for the invoice system. I want a clean modern look, not the
+usual default template style. Pages for uploading files with progress, a list of
+processed invoices with filters, an invoice detail page that shows the extracted fields
+next to the original document with the problems highlighted, a review queue for things
+that need a human, and a search page. Don't show any made up numbers on screen,
+everything should come from the API. Keep the API key on the server side so it never
+reaches the browser.
+
+
+5. BACKEND
+----------
+
+Now let's build the processing backend. Files come in as PDF, images, Excel or CSV. For
+PDFs use the text layer when there is one and OCR when the page is scanned. Split big
+PDFs into separate invoices, then send each invoice to the LLM to pull out invoice
+number, date, supplier, customer, subtotal, tax, total, currency and line items as JSON.
+If a value is not in the document it must be null, not guessed, so add a check that the
+values actually appear in the text. After that run validation for missing fields, math
+errors and duplicates, and flag anything doubtful for manual review. Run all of this in
+background workers with retries so one bad file doesn't stop the others.
+
+
+6. EVALUATION
+-------------
+
+I need to measure how well the system really works on labelled data, not just say it
+works. Help me write an evaluation that compares the extracted fields with the labels
+and reports accuracy per field, line item scores, processing time, success and failure
+rate, and how well the big PDFs get split into invoices. I only have a small free LLM
+quota per day, so pick a fair sample for the full run with the LLM and run the parts
+that don't need the LLM on all files. Then help me write a short honest report of the
+results, including where it does badly.
+
+
+7. TESTS
+--------
+
+Write tests for the backend and the frontend. Unit tests for the parsing, extraction,
+validation and splitting logic, API tests for upload, jobs, search and corrections, and
+a few end to end browser tests that upload a file and check the result shows up. The
+tests should run without a real LLM key, so use recorded LLM answers. Cover the edge
+cases too, like corrupted files, empty files, duplicates and totals that don't match.
+
+
+DISCLOSURE
+----------
+
+This project was built with the help of AI tools. I used a combination of Claude,
+ChatGPT, Antigravity and Gemini for planning, writing and reviewing code, generating
+the synthetic data scripts, debugging and writing the documentation. I reviewed, ran
+and tested the results myself, and the design decisions and final choices are my own.
